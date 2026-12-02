@@ -29,9 +29,18 @@ test('melewati prefix tanpa candle saat masih ada candle pada rentang yang dimin
   const result = await loadCandleRange(rangeOptions({ candles, calls }));
   assert.equal(result.candles[0].time, 2_000);
   assert.equal(result.candles.at(-1).time, 5_000);
-  assert.equal(result.requests, 2);
-  assert.deepEqual(calls.map((call) => call.startTime), [1_000, 4_000]);
-  assert.ok(calls.every((call) => call.endTime === 5_999));
+  assert.equal(result.requests, 3);
+  assert.deepEqual(calls.map((call) => call.startTime), [1_000, 3_000, 5_000]);
+  assert.ok(calls.every((call) => call.endTime <= call.startTime + call.limit * 1_000 - 1));
+});
+
+test('melompati halaman prefix kosong sebelum data tertua yang tersedia', async () => {
+  const calls = [];
+  const candles = [4_000, 5_000, 6_000, 7_000].map((time) => candle(time, 1_000));
+  const result = await loadCandleRange(rangeOptions({ candles, calls, endTime: 7_999, pageSize: 2 }));
+  assert.equal(result.candles[0].time, 4_000);
+  assert.equal(result.requests, 4);
+  assert.deepEqual(calls.map((call) => call.startTime), [1_000, 3_000, 5_000, 7_000]);
 });
 
 test('menjelaskan dengan jelas jika seluruh rentang tidak memiliki candle', async () => {
@@ -66,6 +75,7 @@ test('mematuhi batas halaman 500 dan mengambil halaman berikutnya dari cursor ya
   assert.equal(result.requests, 2);
   assert.deepEqual(calls.map((call) => call.startTime), [startTime, startTime + 500 * duration]);
   assert.ok(calls.every((call) => call.limit === 500));
+  assert.ok(calls.every((call) => call.endTime <= call.startTime + 500 * duration - 1));
 });
 
 test('menghormati batas request total untuk mencegah pagination ekstrem', async () => {

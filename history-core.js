@@ -90,7 +90,8 @@
         }
         requests += 1;
 
-        const data = await requestPage(cursor, endTime, pageSize);
+        const pageEnd = Math.min(endTime, cursor + pageSize * duration - 1);
+        const data = await requestPage(cursor, pageEnd, pageSize);
         fetchedAt = data && data.fetchedAt ? data.fetchedAt : fetchedAt;
         if (data && data.symbol && data.symbol !== symbol) throw new Error('MEXC mengembalikan pair candle yang berbeda dari permintaan.');
         if (data && data.interval && data.interval !== interval) throw new Error('MEXC mengembalikan timeframe candle yang berbeda dari permintaan.');
@@ -105,7 +106,11 @@
           .sort((a, b) => a.time - b.time);
 
         if (!page.length) {
-          if (!candles.length) throw new Error(`MEXC tidak memiliki candle ${interval} yang lengkap pada seluruh rentang ${new Date(firstOpen).toLocaleDateString('id-ID')}–${new Date(lastOpen).toLocaleDateString('id-ID')}.`);
+          if (!candles.length) {
+            cursor = pageEnd + 1;
+            if (typeof onProgress === 'function') onProgress(requests);
+            continue;
+          }
           throw new Error(`Coverage ${interval} terhenti pada ${new Date(candles.at(-1).time).toLocaleDateString('id-ID')}; candle lengkap terakhir yang diminta ${new Date(lastOpen).toLocaleDateString('id-ID')} tidak tersedia.`);
         }
 
@@ -124,7 +129,7 @@
         if (typeof onProgress === 'function') onProgress(requests);
       }
 
-      if (!candles.length) throw new Error(`MEXC tidak memiliki candle ${interval} yang lengkap pada rentang yang diminta.`);
+      if (!candles.length) throw new Error(`MEXC tidak memiliki candle ${interval} yang lengkap pada seluruh rentang ${new Date(firstOpen).toLocaleDateString('id-ID')}–${new Date(lastOpen).toLocaleDateString('id-ID')}.`);
       if (candles.at(-1).time < lastOpen) throw new Error(`Coverage ${interval} berakhir ${new Date(candles.at(-1).time).toLocaleDateString('id-ID')}, sebelum candle lengkap terakhir ${new Date(lastOpen).toLocaleDateString('id-ID')}.`);
       return { candles, source: `MEXC Spot API /api/v3/klines interval=${interval}`, fetchedAt, interval, requests, firstOpen: candles[0].time, lastOpen: candles.at(-1).time };
     })();

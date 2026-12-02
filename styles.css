@@ -163,6 +163,7 @@ a { color: inherit; }
 .select-pair:hover, .select-pair:focus-visible { border-color: var(--green); color: var(--green); }
 .refresh-button:disabled { opacity: .55; }
 .strategy-params { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
+.strategy-family-note { grid-column: 1 / -1; margin: 6px 0 0; }
 .strategy-rule { grid-column: 1 / -1; margin: 10px 0 0; padding: 8px 9px; border-left: 2px solid var(--green); background: var(--green-pale); color: #344a3d; font-size: 9px; line-height: 1.5; }
 .strategy-params input { width: 100%; min-height: 34px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--paper-bright); color: var(--ink); font: 10px var(--mono); }
 .signal-note { margin: 15px 0 -16px; padding: 9px 11px; border-left: 2px solid var(--green); background: var(--green-pale); color: #344a3d; font-size: 10px; }

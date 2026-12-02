@@ -7,7 +7,8 @@
   const TF_MS = { '1m': 60_000, '5m': 300_000, '15m': 900_000, '30m': 1_800_000, '60m': 3_600_000, '4h': 14_400_000, '1d': 86_400_000 };
   const TF_LABEL = { '60m': '1h' };
   const History = window.BitPulseHistory;
-  const BacktestReport = window.BitPulseBacktestReport;
+  const Indicators = window.BitPulseIndicators;
+  const BacktestEngine = window.BitPulseBacktestEngine;
   const PAGE_SIZE = 500;
   const MAX_HISTORY_CANDLES = 200_000;
   const MAX_CANDLE_REQUESTS_PER_RANGE = 500;
@@ -179,41 +180,47 @@
   function selectedStrategyConfig() { return Object.fromEntries([...els.params.querySelectorAll('[data-param]')].map((input) => [input.dataset.param, Number(input.value)])); }
   function renderStrategyParams() {
     const strategy = els.strategy.value;
-    if (!strategy) { els.params.replaceChildren(); els.signal.textContent = 'Pilih strategi untuk menampilkan kondisi sinyal.'; updateReady(); return; }
-    const isCross = strategy === 'ema' || strategy === 'sma';
-    const fields = isCross ? [{ id: 'fast', label: 'Periode cepat', min: 2, max: 199 }, { id: 'slow', label: 'Periode lambat', min: 3, max: 200 }]
-      : [{ id: 'rsi-period', label: 'Periode RSI', min: 2, max: 100 }, { id: 'oversold', label: 'Ambang oversold', min: 1, max: 49 }, { id: 'overbought', label: 'Ambang overbought', min: 51, max: 99 }];
+    const definition = Indicators.getDefinition(strategy);
+    if (!strategy || !definition) { els.params.replaceChildren(); els.signal.textContent = 'Pilih satu indikator Single untuk melihat aturan dan parameter sinyal.'; updateReady(); return; }
+    const fields = definition.fields;
     const fragment = document.createDocumentFragment(); const rule = document.createElement('p'); rule.className = 'strategy-rule';
-    const signalLabel = labelTF(els.signalTF.value); const confirmLabel = labelTF(els.confirmTF.value);
-    rule.textContent = strategy === 'ema' ? `Sinyal ${signalLabel}: EMA cepat cross ke atas EMA lambat; konfirmasi bullish ${confirmLabel}.`
-      : strategy === 'sma' ? `Sinyal ${signalLabel}: SMA cepat cross ke atas SMA lambat; konfirmasi bullish ${confirmLabel}.`
-        : `Sinyal ${signalLabel}: RSI cross naik melewati oversold; RSI ${confirmLabel} harus di atas 50.`;
+    rule.textContent = `${definition.rule} Sinyal ${labelTF(els.signalTF.value)} pada close; konfirmasi arah ${labelTF(els.confirmTF.value)} dengan kondisi bullish indikator yang sama. Fill hipotetis pada open candle berikutnya.`;
     fragment.append(rule);
     for (const field of fields) {
       const wrap = document.createElement('div'); const label = document.createElement('label'); label.className = 'field-label'; label.htmlFor = `param-${field.id}`; label.textContent = field.label;
-      const input = document.createElement('input'); input.type = 'number'; input.id = `param-${field.id}`; input.dataset.param = field.id; input.min = String(field.min); input.max = String(field.max); input.step = '1'; input.required = true; input.value = saved[`param-${field.id}`] ?? '';
-      input.addEventListener('input', () => { persistInput(`param-${field.id}`, input.value); updateReady(); }); input.addEventListener('change', updateSelectedSignal);
+      const input = document.createElement('input'); input.type = 'number'; input.id = `param-${field.id}`; input.dataset.param = field.id; input.min = String(field.min); input.max = String(field.max); input.step = String(field.step); input.required = true;
+      const storageKey = `param-${strategy}-${field.id}`; const legacyValue = (strategy === 'sma' || strategy === 'rsi') ? saved[`param-${field.id}`] : undefined;
+      input.value = saved[storageKey] ?? legacyValue ?? String(field.value);
+      input.addEventListener('input', () => { persistInput(storageKey, input.value); syncStrategyRule(); updateReady(); }); input.addEventListener('change', updateSelectedSignal);
       wrap.append(label, input); fragment.append(wrap);
     }
-    els.params.replaceChildren(fragment); updateReady(); updateSelectedSignal();
+    els.params.replaceChildren(fragment); syncStrategyRule(); updateReady(); updateSelectedSignal();
+  }
+
+  function strategyParametersText(definition) {
+    return definition.fields.map((field) => {
+      const input = els.params.querySelector(`[data-param="${field.id}"]`);
+      return `${field.label}: ${input?.value.trim() || '—'}`;
+    }).join('; ');
+  }
+
+  function selectedStrategyLabel() {
+    const definition = Indicators.getDefinition(els.strategy.value);
+    return definition ? `${definition.name} (${strategyParametersText(definition)})` : els.strategy.value;
   }
 
   function syncStrategyRule() {
     const rule = els.params.querySelector('.strategy-rule'); if (!rule || !els.strategy.value) return;
-    const signalLabel = labelTF(els.signalTF.value); const confirmLabel = labelTF(els.confirmTF.value); const strategy = els.strategy.value;
-    rule.textContent = strategy === 'ema' ? `Sinyal ${signalLabel}: EMA cepat cross ke atas EMA lambat; konfirmasi bullish ${confirmLabel}.`
-      : strategy === 'sma' ? `Sinyal ${signalLabel}: SMA cepat cross ke atas SMA lambat; konfirmasi bullish ${confirmLabel}.`
-        : `Sinyal ${signalLabel}: RSI cross naik melewati oversold; RSI ${confirmLabel} harus di atas 50.`;
+    const definition = Indicators.getDefinition(els.strategy.value);
+    if (!definition) return;
+    rule.textContent = `${definition.rule} Parameter aktif: ${strategyParametersText(definition)}. Sinyal ${labelTF(els.signalTF.value)} pada close; konfirmasi arah ${labelTF(els.confirmTF.value)} dengan kondisi bullish indikator yang sama. Fill hipotetis pada open candle berikutnya.`;
   }
 
   function inputs() { return { capital: Number(byId('capital-input').value), years: Number(els.lookback.value), fee: Number(byId('fee-input').value), slippage: Number(byId('slippage-input').value) }; }
   function parametersValid() {
     const parameterInputs = [...els.params.querySelectorAll('[data-param]')];
     if (!parameterInputs.length || parameterInputs.some((input) => input.value.trim() === '')) return false;
-    const config = selectedStrategyConfig();
-    if (parameterInputs.some((input) => !Number.isInteger(config[input.dataset.param]) || config[input.dataset.param] < Number(input.min) || config[input.dataset.param] > Number(input.max))) return false;
-    if ((els.strategy.value === 'ema' || els.strategy.value === 'sma') && config.fast >= config.slow) return false;
-    return true;
+    return Indicators.validateConfig(els.strategy.value, selectedStrategyConfig()).valid;
   }
   function timeframeValid() { return TF_MS[els.signalTF.value] && TF_MS[els.confirmTF.value] >= TF_MS[els.signalTF.value]; }
   function estimatedWindow(years, signalTF, confirmTF, warmup = 0) {
@@ -223,8 +230,7 @@
     return { signalBars, confirmBars, totalBars: signalBars + confirmBars, pages: Math.ceil(signalBars / PAGE_SIZE) + Math.ceil(confirmBars / PAGE_SIZE) };
   }
   function currentWarmup() {
-    const config = selectedStrategyConfig();
-    return els.strategy.value === 'rsi' ? (config['rsi-period'] || 14) + 2 : (config.slow || 120) + 2;
+    return els.strategy.value ? Indicators.requiredWarmup(els.strategy.value, selectedStrategyConfig()) : 202;
   }
   function periodFits(years, signalTF, confirmTF) { return estimatedWindow(years, signalTF, confirmTF, currentWarmup()).totalBars <= MAX_HISTORY_CANDLES; }
   function isValid() {
@@ -253,34 +259,7 @@
     els.run.disabled = backtestBusy || !isValid();
   }
 
-  function sma(values, period, index) {
-    if (index + 1 < period) return NaN; let total = 0;
-    for (let i = index - period + 1; i <= index; i += 1) total += values[i]; return total / period;
-  }
-  function emaSeries(values, period) {
-    const output = Array(values.length).fill(NaN); if (values.length < period) return output; let seed = 0;
-    for (let i = 0; i < period; i += 1) seed += values[i]; output[period - 1] = seed / period; const alpha = 2 / (period + 1);
-    for (let i = period; i < values.length; i += 1) output[i] = values[i] * alpha + output[i - 1] * (1 - alpha); return output;
-  }
-  function rsiSeries(values, period) {
-    const output = Array(values.length).fill(NaN); if (values.length <= period) return output; let gains = 0; let losses = 0;
-    for (let i = 1; i <= period; i += 1) { const delta = values[i] - values[i - 1]; if (delta > 0) gains += delta; else losses -= delta; }
-    gains /= period; losses /= period; const valueAt = () => losses === 0 ? 100 : 100 - 100 / (1 + gains / losses); output[period] = valueAt();
-    for (let i = period + 1; i < values.length; i += 1) { const delta = values[i] - values[i - 1]; gains = (gains * (period - 1) + Math.max(0, delta)) / period; losses = (losses * (period - 1) + Math.max(0, -delta)) / period; output[i] = valueAt(); }
-    return output;
-  }
-  function calculateSignals(closes, strategy, config) {
-    const enter = Array(closes.length).fill(false); const exit = Array(closes.length).fill(false);
-    if (strategy === 'ema' || strategy === 'sma') {
-      const fast = strategy === 'ema' ? emaSeries(closes, config.fast) : closes.map((_, i) => sma(closes, config.fast, i));
-      const slow = strategy === 'ema' ? emaSeries(closes, config.slow) : closes.map((_, i) => sma(closes, config.slow, i));
-      for (let i = 1; i < closes.length; i += 1) { if (![fast[i], slow[i], fast[i - 1], slow[i - 1]].every(Number.isFinite)) continue; enter[i] = fast[i - 1] <= slow[i - 1] && fast[i] > slow[i]; exit[i] = fast[i - 1] >= slow[i - 1] && fast[i] < slow[i]; }
-    } else {
-      const rsi = rsiSeries(closes, config['rsi-period']);
-      for (let i = 1; i < rsi.length; i += 1) { if (![rsi[i], rsi[i - 1]].every(Number.isFinite)) continue; enter[i] = rsi[i - 1] <= config.oversold && rsi[i] > config.oversold; exit[i] = rsi[i - 1] >= config.overbought && rsi[i] < config.overbought; }
-    }
-    return { enter, exit };
-  }
+  function calculateSignals(candles, strategy, config) { return Indicators.calculateSignals(candles, strategy, config); }
 
   async function loadCandles(symbol, interval, limit = PAGE_SIZE) {
     const key = `${symbol}:${interval}:latest:${limit}`; if (candleCache.has(key)) return candleCache.get(key);
@@ -329,54 +308,7 @@
     }
   }
 
-  function confirmationStates(candles, strategy, config) {
-    const closes = candles.map((c) => c.close);
-    if (strategy === 'ema' || strategy === 'sma') {
-      const fast = strategy === 'ema' ? emaSeries(closes, config.fast) : closes.map((_, i) => sma(closes, config.fast, i));
-      const slow = strategy === 'ema' ? emaSeries(closes, config.slow) : closes.map((_, i) => sma(closes, config.slow, i));
-      return fast.map((value, i) => Number.isFinite(value) && Number.isFinite(slow[i]) && value > slow[i]);
-    }
-    return rsiSeries(closes, config['rsi-period']).map((value) => Number.isFinite(value) && value > 50);
-  }
-  function confirmationIndex(candles, duration, decisionTime) {
-    let low = 0; let high = candles.length;
-    while (low < high) { const mid = (low + high) >> 1; if (candles[mid].time + duration <= decisionTime) low = mid + 1; else high = mid; }
-    return low - 1;
-  }
-  function isConfirmed(confirmCandles, states, confirmDuration, decisionTime) {
-    const index = confirmationIndex(confirmCandles, confirmDuration, decisionTime);
-    return index >= 0 && states[index];
-  }
-
-  function runBacktest(signalCandles, confirmCandles, windowStart, strategy, config, parameters, signalTF, confirmTF) {
-    const signals = calculateSignals(signalCandles.map((c) => c.close), strategy, config);
-    const confirmStates = confirmationStates(confirmCandles, strategy, config);
-    const signalMs = TF_MS[signalTF]; const confirmMs = TF_MS[confirmTF]; const fee = parameters.fee / 100; const slippage = parameters.slippage / 100;
-    let cash = parameters.capital; let quantity = 0; let inPosition = false; let peak = cash; let maxDrawdown = 0; let openTrade = null;
-    const tradeLog = [];
-    const equity = [{ time: signalCandles[windowStart].time, value: cash }];
-    for (let i = windowStart; i < signalCandles.length - 1; i += 1) {
-      const next = signalCandles[i + 1]; const decisionTime = signalCandles[i].time + signalMs;
-      if (!inPosition && signals.enter[i] && isConfirmed(confirmCandles, confirmStates, confirmMs, decisionTime)) {
-        openTrade = BacktestReport.openPosition({ time: next.time, price: next.open, capital: cash, feeRate: fee, slippageRate: slippage });
-        quantity = openTrade.quantity;
-        cash = 0; inPosition = true;
-      } else if (inPosition && signals.exit[i]) {
-        const closed = BacktestReport.closePosition(openTrade, { time: next.time, price: next.open, feeRate: fee, slippageRate: slippage, reason: 'Sinyal keluar' });
-        cash = closed.proceeds; tradeLog.push(closed.trade);
-        quantity = 0; inPosition = false; openTrade = null;
-      }
-      const value = inPosition ? quantity * next.close : cash; equity.push({ time: next.time, value }); peak = Math.max(peak, value); if (peak > 0) maxDrawdown = Math.max(maxDrawdown, (peak - value) / peak);
-    }
-    if (inPosition) {
-      const last = signalCandles.at(-1); const exitTime = last.closeTime;
-      const closed = BacktestReport.closePosition(openTrade, { time: exitTime, price: last.close, feeRate: fee, slippageRate: slippage, reason: 'Likuidasi akhir periode' });
-      cash = closed.proceeds; tradeLog.push(closed.trade);
-      quantity = 0; inPosition = false; openTrade = null; equity.at(-1).time = exitTime; equity.at(-1).value = cash; peak = Math.max(peak, cash); if (peak > 0) maxDrawdown = Math.max(maxDrawdown, (peak - cash) / peak);
-    }
-    const first = signalCandles[windowStart]; const last = signalCandles.at(-1); const bhQty = parameters.capital / (first.open * (1 + slippage) * (1 + fee)); const bhFinal = bhQty * last.close * (1 - slippage) * (1 - fee);
-    return { final: cash, returnPct: (cash / parameters.capital - 1) * 100, buyHoldPct: (bhFinal / parameters.capital - 1) * 100, maxDrawdownPct: maxDrawdown * 100, trades: tradeLog.length, tradeLog, tradeStats: BacktestReport.summarizeTrades(tradeLog), daily: BacktestReport.dailyPerformance(equity), equity };
-  }
+  function confirmationStates(candles, strategy, config) { return calculateSignals(candles, strategy, config).bullish; }
 
   function downsampleEquity(equity, maxPoints = 1600) {
     if (equity.length <= maxPoints) return equity;
@@ -396,6 +328,7 @@
     return `<svg class="equity-chart" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="equity-title equity-description" preserveAspectRatio="none"><title id="equity-title">Kurva ekuitas ${escapeHTML(symbol)}</title><desc id="equity-description">Nilai bergerak dari ${formatUSDT(equity[0].value)} USDT menjadi ${formatUSDT(equity.at(-1).value)} USDT selama periode pengujian.</desc><line x1="${pad}" y1="${height - pad}" x2="${width - pad}" y2="${height - pad}" /><polyline points="${points}" /></svg>`;
   }
   function renderBacktest(result, sources, signalCandles, windowStart, parameters, signalTF, confirmTF, requestedStart) {
+    const strategyName = selectedStrategyLabel();
     const tested = signalCandles.slice(windowStart); const firstDate = new Date(tested[0].time).toLocaleString('id-ID'); const lastDate = new Date(tested.at(-1).time).toLocaleString('id-ID');
     const requestedDate = new Date(requestedStart).toLocaleString('id-ID'); const adjusted = tested[0].time > requestedStart;
     const rClass = result.returnPct >= 0 ? 'positive' : 'negative'; const bClass = result.buyHoldPct >= 0 ? 'positive' : 'negative';
@@ -412,7 +345,7 @@
     const maxRows = 200; const visibleTrades = result.tradeLog.slice(-maxRows).reverse();
     const tradeRows = visibleTrades.map((trade) => `<tr><td>${timeUTC(trade.entryTime)}</td><td>${timeUTC(trade.exitTime)}</td><td class="number-cell">${formatPrice(trade.entryPrice)}</td><td class="number-cell">${formatPrice(trade.exitPrice)}</td><td class="number-cell ${trade.netPnl >= 0 ? 'positive' : 'negative'}">${money(trade.netPnl)}</td><td class="number-cell ${trade.netReturnPct >= 0 ? 'positive' : 'negative'}">${pct(trade.netReturnPct)}</td><td>${duration(trade.durationMs)}</td><td>${escapeHTML(trade.exitReason)}</td></tr>`).join('');
     const statsCards = [['WIN RATE', pct(stats.winRate), `${stats.wins} menang · ${stats.losses} rugi · ${stats.breakeven} impas`], ['PROFIT FACTOR', pf, 'total menang net / total rugi net'], ['EXPECTANCY', money(stats.averagePnl), 'rata-rata bersih per trade'], ['RENTETAN RUGI', `${stats.maxConsecutiveLosses}`, `maksimum · saat ini ${stats.currentLossStreak}`], ['RATA-RATA MENANG', money(stats.averageWin), 'per trade menang'], ['RATA-RATA RUGI', money(stats.averageLoss), 'per trade rugi'], ['MENANG / RUGI TERBESAR', `${money(stats.largestWin)} / ${money(stats.largestLoss)}`, 'net setelah biaya'], ['DURASI RATA-RATA', duration(stats.averageDurationMs), 'entry sampai exit']].map(([label, value, note]) => `<div><span>${label}</span><b>${value}</b><small>${note}</small></div>`).join('');
-    els.results.innerHTML = `<div class="metric-grid"><div><span>RETURN BERSIH</span><b class="${rClass}">${result.returnPct >= 0 ? '+' : ''}${result.returnPct.toFixed(2)}%</b><small>${formatUSDT(result.final)} USDT akhir</small></div><div><span>MAX DRAWDOWN</span><b class="negative">-${result.maxDrawdownPct.toFixed(2)}%</b><small>peak-to-trough</small></div><div><span>TRADE SELESAI</span><b>${result.trades}</b><small>round-trip</small></div><div><span>BUY &amp; HOLD</span><b class="${bClass}">${result.buyHoldPct >= 0 ? '+' : ''}${result.buyHoldPct.toFixed(2)}%</b><small>periode dan biaya sama</small></div></div><div class="chart-wrap">${makeEquityChart(result.equity, els.pair.value)}</div><p class="chart-text">Ekuitas: ${formatUSDT(parameters.capital)} → ${formatUSDT(result.final)} USDT. ${result.equity.length.toLocaleString('id-ID')} observasi; grafik diringkas untuk tampilan.</p><p class="chart-text">Periode diminta: ${parameters.years} tahun sejak ${escapeHTML(requestedDate)}. Periode aktual: ${escapeHTML(firstDate)}–${escapeHTML(lastDate)}.${adjusted ? ` Awal digeser ke ${escapeHTML(firstDate)} karena data/warm-up sebelumnya tidak tersedia.` : ''}</p><section class="report-section" aria-labelledby="trade-stats-title"><div class="report-heading"><h3 id="trade-stats-title">Statistik transaksi</h3><span>${result.trades.toLocaleString('id-ID')} trade · net setelah fee/slippage</span></div><div class="report-metrics">${statsCards}</div></section><section class="report-section" aria-labelledby="daily-title"><div class="report-heading"><h3 id="daily-title">Performa harian</h3><span>${result.daily.length.toLocaleString('id-ID')} hari · tanggal UTC</span></div><p class="report-meta">Perubahan ekuitas harian mencakup posisi terbuka mark-to-market; P&amp;L realized menjumlahkan trade yang ditutup pada tanggal tersebut. Hari pertama dibandingkan dengan modal awal.</p><div class="report-scroll" role="region" aria-label="Tabel performa harian, geser horizontal untuk kolom lainnya" tabindex="0"><table class="report-table"><caption class="sr-only">Performa harian dalam UTC, termasuk trade ditutup, realized P&amp;L, perubahan ekuitas, dan persentase.</caption><thead><tr><th scope="col">Tanggal UTC</th><th scope="col" class="number-cell">Trade tutup</th><th scope="col" class="number-cell">Realized P&amp;L</th><th scope="col" class="number-cell">Perubahan ekuitas</th><th scope="col" class="number-cell">Ekuitas %</th></tr></thead><tbody>${dailyRows || '<tr><td colspan="5">Belum ada observasi harian.</td></tr>'}</tbody></table></div></section><section class="report-section" aria-labelledby="journal-title"><div class="report-heading"><h3 id="journal-title">Jurnal trade</h3><span>${result.trades.toLocaleString('id-ID')} total · terbaru di atas</span></div><p class="report-meta">Harga fill sudah memasukkan slippage. P&amp;L dan return bersih memasukkan fee kedua sisi. Waktu jurnal ditampilkan dalam UTC.</p><div class="report-scroll" role="region" aria-label="Jurnal transaksi, geser horizontal untuk kolom lainnya" tabindex="0"><table class="report-table"><caption class="sr-only">Jurnal transaksi dengan waktu, harga fill, P&amp;L bersih, return, durasi, dan alasan keluar.</caption><thead><tr><th scope="col">Masuk UTC</th><th scope="col">Keluar UTC</th><th scope="col" class="number-cell">Harga masuk</th><th scope="col" class="number-cell">Harga keluar</th><th scope="col" class="number-cell">P&amp;L net</th><th scope="col" class="number-cell">Return</th><th scope="col">Durasi</th><th scope="col">Alasan keluar</th></tr></thead><tbody>${tradeRows || '<tr><td colspan="8">Tidak ada trade selesai pada periode ini.</td></tr>'}</tbody></table></div>${result.trades > maxRows ? `<p class="report-meta">Menampilkan ${maxRows} dari ${result.trades.toLocaleString('id-ID')} trade terbaru; seluruh transaksi tetap dihitung dalam metrik.</p>` : ''}</section><p class="result-source">Sumber: ${escapeHTML(sources.signal.source)} (${labelTF(signalTF)}) dan ${escapeHTML(sources.confirm.source)} (${labelTF(confirmTF)}); diambil ${new Date(sources.signal.fetchedAt).toLocaleString('id-ID')}. Candle lengkap, ${firstDate}–${lastDate}. Sinyal pada close diuji pada open candle berikutnya. Fee ${parameters.fee}% dan slippage ${parameters.slippage}% per sisi. Buy &amp; hold memakai rentang dan biaya sama. Universe top-50 terkini menimbulkan survivorship bias.</p>`;
+    els.results.innerHTML = `<div class="metric-grid"><div><span>RETURN BERSIH</span><b class="${rClass}">${result.returnPct >= 0 ? '+' : ''}${result.returnPct.toFixed(2)}%</b><small>${formatUSDT(result.final)} USDT akhir</small></div><div><span>MAX DRAWDOWN</span><b class="negative">-${result.maxDrawdownPct.toFixed(2)}%</b><small>peak-to-trough</small></div><div><span>TRADE SELESAI</span><b>${result.trades}</b><small>round-trip</small></div><div><span>BUY &amp; HOLD</span><b class="${bClass}">${result.buyHoldPct >= 0 ? '+' : ''}${result.buyHoldPct.toFixed(2)}%</b><small>periode dan biaya sama</small></div></div><div class="chart-wrap">${makeEquityChart(result.equity, els.pair.value)}</div><p class="chart-text">Ekuitas: ${formatUSDT(parameters.capital)} → ${formatUSDT(result.final)} USDT. ${result.equity.length.toLocaleString('id-ID')} observasi; grafik diringkas untuk tampilan.</p><p class="chart-text">Periode diminta: ${parameters.years} tahun sejak ${escapeHTML(requestedDate)}. Periode aktual: ${escapeHTML(firstDate)}–${escapeHTML(lastDate)}.${adjusted ? ` Awal digeser ke ${escapeHTML(firstDate)} karena data/warm-up sebelumnya tidak tersedia.` : ''}</p><section class="report-section" aria-labelledby="trade-stats-title"><div class="report-heading"><h3 id="trade-stats-title">Statistik transaksi</h3><span>${result.trades.toLocaleString('id-ID')} trade · net setelah fee/slippage</span></div><div class="report-metrics">${statsCards}</div></section><section class="report-section" aria-labelledby="daily-title"><div class="report-heading"><h3 id="daily-title">Performa harian</h3><span>${result.daily.length.toLocaleString('id-ID')} hari · tanggal UTC</span></div><p class="report-meta">Perubahan ekuitas harian mencakup posisi terbuka mark-to-market; P&amp;L realized menjumlahkan trade yang ditutup pada tanggal tersebut. Hari pertama dibandingkan dengan modal awal.</p><div class="report-scroll" role="region" aria-label="Tabel performa harian, geser horizontal untuk kolom lainnya" tabindex="0"><table class="report-table"><caption class="sr-only">Performa harian dalam UTC, termasuk trade ditutup, realized P&amp;L, perubahan ekuitas, dan persentase.</caption><thead><tr><th scope="col">Tanggal UTC</th><th scope="col" class="number-cell">Trade tutup</th><th scope="col" class="number-cell">Realized P&amp;L</th><th scope="col" class="number-cell">Perubahan ekuitas</th><th scope="col" class="number-cell">Ekuitas %</th></tr></thead><tbody>${dailyRows || '<tr><td colspan="5">Belum ada observasi harian.</td></tr>'}</tbody></table></div></section><section class="report-section" aria-labelledby="journal-title"><div class="report-heading"><h3 id="journal-title">Jurnal trade</h3><span>${result.trades.toLocaleString('id-ID')} total · terbaru di atas</span></div><p class="report-meta">Harga fill sudah memasukkan slippage. P&amp;L dan return bersih memasukkan fee kedua sisi. Waktu jurnal ditampilkan dalam UTC.</p><div class="report-scroll" role="region" aria-label="Jurnal transaksi, geser horizontal untuk kolom lainnya" tabindex="0"><table class="report-table"><caption class="sr-only">Jurnal transaksi dengan waktu, harga fill, P&amp;L bersih, return, durasi, dan alasan keluar.</caption><thead><tr><th scope="col">Masuk UTC</th><th scope="col">Keluar UTC</th><th scope="col" class="number-cell">Harga masuk</th><th scope="col" class="number-cell">Harga keluar</th><th scope="col" class="number-cell">P&amp;L net</th><th scope="col" class="number-cell">Return</th><th scope="col">Durasi</th><th scope="col">Alasan keluar</th></tr></thead><tbody>${tradeRows || '<tr><td colspan="8">Tidak ada trade selesai pada periode ini.</td></tr>'}</tbody></table></div>${result.trades > maxRows ? `<p class="report-meta">Menampilkan ${maxRows} dari ${result.trades.toLocaleString('id-ID')} trade terbaru; seluruh transaksi tetap dihitung dalam metrik.</p>` : ''}</section><p class="result-source">Strategi Single: ${escapeHTML(strategyName)}. Sumber candle: ${escapeHTML(sources.signal.source)} (${labelTF(signalTF)}) dan ${escapeHTML(sources.confirm.source)} (${labelTF(confirmTF)}); diambil ${new Date(sources.signal.fetchedAt).toLocaleString('id-ID')}. Candle lengkap, ${firstDate}–${lastDate}. Sinyal pada close diuji pada open candle berikutnya. Fee ${parameters.fee}% dan slippage ${parameters.slippage}% per sisi. Buy &amp; hold memakai rentang dan biaya sama. Universe top-50 terkini menimbulkan survivorship bias.</p>`;
   }
   function showBacktestError(message) { els.results.innerHTML = `<div class="result-error" role="alert">Backtest tidak tersedia: ${escapeHTML(message)}</div>`; els.period.textContent = 'RUN DITOLAK'; els.signal.textContent = 'Run dihentikan karena API, coverage, atau validasi candle.'; }
 
@@ -421,7 +354,7 @@
     backtestBusy = true; els.run.disabled = true; els.run.textContent = 'Menyiapkan akuisisi…'; els.signal.textContent = 'Mengambil candle historis MEXC; hasil dihitung setelah coverage dan OHLC lolos validasi.';
     try {
       const parameters = inputs(); const config = selectedStrategyConfig(); const signalTF = els.signalTF.value; const confirmTF = els.confirmTF.value;
-      const warmup = els.strategy.value === 'rsi' ? config['rsi-period'] + 2 : config.slow + 2;
+      const warmup = Indicators.requiredWarmup(els.strategy.value, config);
       const signalBounds = periodBounds(parameters.years, signalTF, warmup);
       const confirmBounds = periodBounds(parameters.years, confirmTF, warmup);
       let completedPages = 0;
@@ -436,7 +369,7 @@
       if (signalTF !== confirmTF) assertValidCandles(confirmCandles, confirmTF, `konfirmasi ${labelTF(confirmTF)}`);
       const windowStart = History.findBacktestStartIndex(signalCandles, confirmCandles, signalBounds.backtestStart, TF_MS[signalTF], TF_MS[confirmTF], warmup);
       if (windowStart >= signalCandles.length - 1) throw new Error(`Histori MEXC yang tersedia belum menyediakan warm-up ${warmup} bar pada timeframe sinyal dan konfirmasi, serta minimal dua candle yang dapat diuji.`);
-      const result = runBacktest(signalCandles, confirmCandles, windowStart, els.strategy.value, config, parameters, signalTF, confirmTF);
+      const result = BacktestEngine.runBacktest(signalCandles, confirmCandles, windowStart, els.strategy.value, config, parameters, signalTF, confirmTF);
       renderBacktest(result, { signal: signalData, confirm: confirmData }, signalCandles, windowStart, parameters, signalTF, confirmTF, signalBounds.backtestStart);
       const actualFirst = new Date(signalCandles[windowStart].time).toLocaleString('id-ID');
       const actualLast = new Date(signalCandles.at(-1).time).toLocaleString('id-ID');
@@ -458,12 +391,12 @@
       if (s.length < warmup || c.length < warmup) throw new Error(`Candle historis tidak cukup untuk warm-up ${warmup} bar.`);
       assertValidCandles(s.slice(-Math.min(s.length, warmup + 2)), signalTF, labelTF(signalTF));
       if (signalTF !== confirmTF) assertValidCandles(c.slice(-Math.min(c.length, warmup + 2)), confirmTF, `konfirmasi ${labelTF(confirmTF)}`);
-      const signals = calculateSignals(s.map((x) => x.close), els.strategy.value, config); const states = confirmationStates(c, els.strategy.value, config); const i = s.length - 1;
-      const confirmed = isConfirmed(c, states, TF_MS[confirmTF], s[i].time + TF_MS[signalTF]); const date = new Date(s[i].time).toLocaleString('id-ID');
+      const signals = calculateSignals(s, els.strategy.value, config); const states = confirmationStates(c, els.strategy.value, config); const i = s.length - 1;
+      const confirmed = BacktestEngine.isConfirmed(c, states, TF_MS[confirmTF], s[i].time + TF_MS[signalTF]); const date = new Date(s[i].time).toLocaleString('id-ID');
       if (signals.enter[i] && confirmed) els.signal.textContent = `${symbol}: entry ${labelTF(signalTF)} dikonfirmasi ${labelTF(confirmTF)} pada close ${date}; fill hipotesis di open bar berikutnya.`;
       else if (signals.enter[i]) els.signal.textContent = `${symbol}: entry ${labelTF(signalTF)} belum dikonfirmasi ${labelTF(confirmTF)} pada ${date}.`;
       else if (signals.exit[i]) els.signal.textContent = `${symbol}: exit ${labelTF(signalTF)} pada close ${date}.`;
-      else els.signal.textContent = `${symbol}: tidak ada cross entry/exit pada candle ${labelTF(signalTF)} terakhir (${date}).`;
+      else els.signal.textContent = `${symbol}: tidak ada sinyal entry/exit pada candle ${labelTF(signalTF)} terakhir (${date}).`;
     } catch (error) { if (requestId === signalRequestId) els.signal.textContent = `Sinyal ${symbol} tidak tersedia: ${apiFailureMessage(error)}`; }
   }
 

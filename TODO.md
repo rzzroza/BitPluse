@@ -7,10 +7,12 @@
   - `api/mexc.js` hanya menerima GET dan whitelist operasi ticker serta klines; host upstream tetap `api.mexc.com`, tanpa API key, endpoint privat, atau fungsi order.
   - Candle menerima interval 1m, 5m, 15m, 30m, 60m, 4h, dan 1d; setiap halaman API membatasi limit 1–500 dan mendukung pasangan `startTime`/`endTime` untuk pagination.
   - `dev-server.js` melayani aset lokal dan memanggil handler proxy yang sama. Hosting statis yang tidak menjalankan fungsi API tidak boleh ditandai berfungsi untuk scanner/backtest.
-- [ ] Strategi multi-timeframe
-  - Strategi tetap kosong saat halaman pertama dibuka dan harus dipilih manual: EMA crossover, SMA crossover, atau RSI threshold reversal.
-  - Sediakan pilihan timeframe sinyal dan konfirmasi antara 1m, 5m, 15m, 30m, 1h, 4h, dan 1d; default sinyal 15m dan konfirmasi 4h; timeframe konfirmasi harus sama atau lebih tinggi.
-  - EMA/SMA entry-cross pada timeframe sinyal membutuhkan fast MA > slow MA di candle konfirmasi terakhir yang telah selesai. RSI entry-cross pada timeframe sinyal membutuhkan RSI konfirmasi > 50. Exit berasal dari aturan timeframe sinyal.
+- [x] Strategi Single multi-timeframe dan 15 indikator
+  - Strategi kosong saat halaman pertama dibuka dan dipilih manual. Komposisi Single aktif; Double (dua indikator) dan Triple (tiga indikator) tampil nonaktif dan belum menggabungkan strategi.
+  - Single memuat EMA 200 (+ EMA 50; crossover 50/200), Donchian Channel 20/55 (breakout high/low), Supertrend 10×3, MACD 12/26/9, RSI 14 (level 30/70 dan divergence pivot terkonfirmasi), Bollinger Bands 20/2 (squeeze dan breakout), Ichimoku 9/26/52, VWAP/Anchored VWAP berbobot volume, ADX 14 (+DI/−DI dan ambang kekuatan), ATR 14 (breakout eksplisit dan Chandelier stop karena ATR bukan arah), Volume Profile/VPVR (100 candle, 24 bin, area 70% sebagai aproksimasi OHLCV), Parabolic SAR 0,02/0,2, Stochastic 14/3/3, OBV dengan SMA20, dan Keltner 20/10/2. SMA crossover lama tetap ada sebagai opsi tambahan.
+  - Tiap strategi memiliki aturan entry/exit close-based, default dan parameter yang divalidasi, serta warm-up spesifik. Fill hipotesis berada pada open candle berikutnya; fee/slippage dihitung per sisi.
+  - RSI divergence hanya memberi sinyal setelah candle kanan pivot selesai; Ichimoku cloud tidak memakai nilai masa depan; VWAP crossover tidak melintasi reset anchor UTC. VWAP/VPVR didokumentasikan sebagai model OHLCV, bukan data transaksi per harga.
+  - Sediakan timeframe sinyal dan konfirmasi 1m, 5m, 15m, 30m, 1h, 4h, dan 1d; default 15m/4h; konfirmasi harus sama atau lebih tinggi dan memakai candle yang telah selesai. State bullish berasal dari indikator yang sama; exit mengikuti sinyal timeframe utama.
 - [ ] Backtest historis multi-tahun
   - Sediakan periode historis hingga 5 tahun dan paginasi bertahap berdasarkan `startTime`/`endTime`, mematuhi maksimum 500 candle per respons MEXC.
   - Batas pemrosesan per run dan estimasi jumlah candle/request mencegah rentang ekstrem pada timeframe rendah; opsi yang melampaui batas tidak dapat dijalankan dan menjelaskan batas yang berlaku.
@@ -30,7 +32,7 @@
   - Kegagalan IndexedDB, mode privat, atau kuota storage tidak boleh menggagalkan backtest yang dapat diambil dari MEXC. Cache tetap per perangkat/browser, tidak di-commit ke Git, dan tidak dijanjikan lintas perangkat.
 - [ ] Bahasa antarmuka
   - Ganti microcopy yang bertele-tele atau terdengar seperti tutorial pemula dengan label dan status ringkas bergaya meja riset; pertahankan instruksi yang perlu, status error, dan batasan metodologi penting.
-- [ ] README mesin
+- [x] README mesin
   - Jelaskan Preview, arsitektur frontend/proxy, alur ticker dan klines, strategi multi-TF, asumsi fill/biaya, pagination histori lima tahun, batas cakupan MEXC, serta konfigurasi Vercel.
 - [ ] UI dan aksesibilitas
   - Pertahankan desain quant research desk, layout responsif, label form, keyboard/focus, status live region, progres unduhan, serta chart yang tetap ringan dan punya alternatif tekstual.

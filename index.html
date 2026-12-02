@@ -1,59 +1,448 @@
 <!doctype html>
 <html lang="id">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#17211f" />
-  <meta name="description" content="BitPulse — scanner Spot MEXC dan riset multi-timeframe berbasis candle historis." />
-  <title>BitPulse — Backtest MEXC</title>
-  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-  <link rel="stylesheet" href="/styles.css" />
-  <script src="/history-core.js" defer></script>
-  <script src="/candle-store.js" defer></script>
-  <script src="/backtest-report.js" defer></script>
-  <script src="/indicator-core.js" defer></script>
-  <script src="/backtest-engine.js" defer></script>
-  <script src="/futures-core.js" defer></script>
-  <script src="/futures-app.js" defer></script>
-  <script src="/app.js" defer></script>
-</head>
-<body>
-  <a class="skip-link" href="#main-content">Langsung ke konten utama</a>
-  <div class="app-shell">
-    <aside class="sidebar">
-      <a class="brand" href="/" aria-label="BitPulse, kembali ke Backtest"><img class="brand-mark" src="/icon.svg" alt="" width="34" height="34" /><span class="brand-copy"><strong>BitPulse</strong><small>RISET PASAR</small></span></a>
-      <p class="nav-caption">HALAMAN</p>
-      <nav class="side-nav" aria-label="Navigasi utama"><a class="nav-link active" href="/" aria-current="page"><span>Backtest</span></a><a class="nav-link" href="/trading"><span>Perdagangan riil</span></a></nav>
-      <div class="sidebar-bottom"><div class="connection-block"><span class="connection-label">SUMBER PASAR</span><span class="connection-name"><span class="source-glyph" aria-hidden="true">M</span>MEXC</span><span class="connection-note">Data publik · hanya baca</span></div><div class="side-foot"><span class="foot-rule"></span><span>Backtest historis<br />Tanpa order</span></div></div>
-    </aside>
-    <main id="main-content" class="main-content">
-      <header class="topbar"><div class="crumbs"><span>BitPulse</span><span class="crumb-sep">/</span><strong>Backtest</strong></div><div class="topbar-meta"><span class="data-mode">MEXC · DATA PUBLIK</span><span class="topbar-divider" aria-hidden="true"></span><span class="as-of" id="as-of">MEXC · menunggu data</span></div></header>
-      <div class="page-wrap">
-        <section class="page-intro" aria-labelledby="page-title"><div class="intro-copy"><p class="eyebrow"><span>BACKTEST</span><span>MEXC · SPOT &amp; FUTURES</span></p><h1 id="page-title">Backtest strategi<br /><em>dengan data historis.</em></h1><p class="intro-note">Uji strategi pada data historis MEXC. Pilih Spot atau Futures USDT perpetual, tentukan parameter, lalu tinjau metrik dan daftar transaksi. Ketersediaan data bergantung pada pasangan dan timeframe.</p></div><div class="intro-stamp" aria-label="Cakupan pasar"><span class="stamp-label">PASAR TERSEDIA</span><strong>SPOT <span>·</span> FUTURES</strong><span class="stamp-rule"></span><span class="stamp-meta">SUMBER <b>MEXC</b><br />DATA <b>PUBLIK</b><br />EKSEKUSI ORDER <b>NONAKTIF</b></span></div></section>
-        <section class="market-layout" id="scanner" aria-label="Scanner dan konfigurasi riset">
-          <article class="universe-section" aria-labelledby="universe-title"><div class="section-heading"><div class="section-title-wrap"><div><h2 id="universe-title">Pasangan Spot</h2><p>Diurutkan berdasarkan nilai perdagangan USDT selama 24 jam.</p></div></div><div class="table-actions"><span class="universe-count" id="pair-count">— PAIR</span></div></div>
-            <p id="refresh-note" class="status-note" role="status" aria-live="polite">Mengambil ticker publik MEXC…</p><div class="table-scroll" tabindex="0" aria-label="Area tabel market, dapat digulir horizontal"><table class="asset-table" aria-describedby="table-note"><thead><tr><th scope="col" class="rank-col">#</th><th scope="col">PASANGAN</th><th scope="col" class="number-col">HARGA</th><th scope="col" class="number-col">24J</th><th scope="col" class="number-col">VOLUME QUOTE</th><th scope="col">RISET</th></tr></thead><tbody id="universe-body" aria-busy="true"><tr class="empty-data-row"><td colspan="6"><span class="empty-mark" aria-hidden="true">…</span><strong>Mengambil data pasar</strong><span>Menunggu respons MEXC.</span></td></tr></tbody></table></div><div class="table-foot" id="table-note"><span>SUMBER <b>MEXC Spot API</b></span><span>Quote volume USDT · 24 jam</span></div></article>
-          <aside class="config-panel" id="backtest" aria-labelledby="backtest-title"><div class="config-heading"><p class="eyebrow">KONFIGURASI</p><h2 id="backtest-title">Parameter backtest</h2><p>Tentukan pasangan, aturan strategi, periode historis, dan biaya.</p></div>
-            <form class="research-form" novalidate>
-              <label class="field-label" for="market-type">Pasar backtest</label><select id="market-type" name="marketType"><option value="spot" selected>Spot · long-only</option><option value="futures">Futures · USDT perpetual</option></select><div id="futures-controls" hidden><label class="field-label" for="f-pair">Kontrak USDT perpetual</label><select id="f-pair"><option value="">Memuat kontrak…</option></select><div class="field-grid"><div><label class="field-label" for="f-direction">Arah posisi</label><select id="f-direction"><option value="long" selected>Long</option><option value="short">Short</option></select></div><div><label class="field-label" for="f-timeframe">Timeframe futures</label><select id="f-timeframe"><option value="15m">15 menit</option><option value="1h">1 jam</option><option value="4h">4 jam</option><option value="1d">1 hari</option></select></div></div><div class="field-grid"><div><label class="field-label" for="f-years">Periode futures</label><select id="f-years"><option value="0.25">3 bulan</option><option value="0.5">6 bulan</option><option value="1" selected>1 tahun</option></select></div><div><label class="field-label" for="f-leverage">Leverage (1–5×)</label><input id="f-leverage" type="number" min="1" max="5" step="0.5" value="1" required></div></div><div class="field-grid"><div><label class="field-label" for="f-capital">Modal (USDT)</label><input id="f-capital" type="number" min="10" step="any" value="1000" required></div><div><label class="field-label" for="f-fee">Fee taker asumsi / sisi (%)</label><input id="f-fee" type="number" min="0" max="5" step="0.001" value="0.02" required></div></div><div class="field-grid"><div><label class="field-label" for="f-slip">Slippage asumsi / sisi (%)</label><input id="f-slip" type="number" min="0" max="5" step="0.01" value="0.05" required></div><div><label class="field-label" for="f-mmr">MMR asumsi (%)</label><input id="f-mmr" type="number" min="0" max="5" step="0.1" value="0.5" required></div></div><p class="tf-note">Fee taker default 0,02%/sisi, slippage default 0,05%/sisi, dan MMR default 0,5% adalah asumsi editable, bukan nilai/tier exchange yang dijamin. Funding memakai riwayat settlement publik. Model isolated-margin dan likuidasi disederhanakan.</p><p id="f-note" class="tf-note" role="status" aria-live="polite">Memuat kontrak futures publik…</p></div><div id="spot-controls"><label class="field-label" for="pair-select">Pasangan Spot</label><select id="pair-select" name="pair" required disabled><option value="">Pilih pair</option></select>
-              <label class="field-label" for="strategy-family">Komposisi strategi</label><select id="strategy-family" name="strategyFamily" aria-describedby="strategy-family-note"><option value="single" selected>Single · satu indikator</option><option value="double" disabled>Double · dua indikator (belum aktif)</option><option value="triple" disabled>Triple · tiga indikator (belum aktif)</option></select>
-              <p class="tf-note strategy-family-note" id="strategy-family-note">Single aktif. Double dan Triple belum menggabungkan aturan; keduanya disiapkan untuk pengembangan berikutnya.</p>
-              <label class="field-label" for="strategy-select">Indikator Single</label><select id="strategy-select" name="strategy" required><option value="">Pilih satu indikator</option><optgroup label="Single · 1 indikator"><option value="ema">EMA 50/200 · crossover + filter tren</option><option value="donchian">Donchian Channel · breakout 20/55</option><option value="supertrend">Supertrend · ATR 10 × 3</option><option value="macd">MACD · 12/26/9</option><option value="rsi">RSI · 14, level dan divergence</option><option value="bollinger">Bollinger Bands · 20/2, squeeze breakout</option><option value="ichimoku">Ichimoku Cloud · 9/26/52</option><option value="vwap">VWAP / Anchored VWAP</option><option value="adx">ADX · 14, arah DI dan kekuatan tren</option><option value="atr">ATR · 14, volatilitas dan trailing stop</option><option value="vpvr">Volume Profile (VPVR) · aproksimasi OHLCV</option><option value="psar">Parabolic SAR · 0,02/0,2</option><option value="stochastic">Stochastic · 14/3/3</option><option value="obv">OBV · konfirmasi aliran volume</option><option value="keltner">Keltner Channel · 20/10/2</option><option value="sma">SMA crossover · cepat / lambat (dipertahankan)</option></optgroup></select>
-              <div id="strategy-params" class="strategy-params" aria-live="polite"></div>
-              <div class="tf-grid"><div><label class="field-label" for="signal-tf">Timeframe sinyal</label><select id="signal-tf" name="signalTF"><option value="1m">1 menit</option><option value="5m">5 menit</option><option value="15m" selected>15 menit</option><option value="30m">30 menit</option><option value="60m">1 jam</option><option value="4h">4 jam</option><option value="1d">1 hari</option></select></div><div><label class="field-label" for="confirm-tf">Timeframe konfirmasi</label><select id="confirm-tf" name="confirmTF"><option value="1m">1 menit</option><option value="5m">5 menit</option><option value="15m">15 menit</option><option value="30m">30 menit</option><option value="60m">1 jam</option><option value="4h" selected>4 jam</option><option value="1d">1 hari</option></select></div></div>
-              <p id="tf-note" class="tf-note" role="status" aria-live="polite">Timeframe konfirmasi harus sama atau lebih tinggi daripada timeframe sinyal.</p>
-              <div class="field-grid"><div><label class="field-label" for="capital-input">Modal awal <span>(USDT)</span></label><input id="capital-input" name="capital" inputmode="decimal" type="number" min="1" step="any" required /></div><div><label class="field-label" for="lookback-years">Periode uji</label><select id="lookback-years" name="lookbackYears" required><option value="0.25">3 bulan</option><option value="0.5">6 bulan</option><option value="1" selected>1 tahun</option><option value="3">3 tahun</option><option value="5">5 tahun</option></select></div></div>
-              <p id="period-note" class="tf-note" role="status" aria-live="polite">Estimasi candle dan halaman API mengikuti timeframe. Coverage aktual ditentukan MEXC.</p>
-              <div class="field-grid cost-grid"><div><label class="field-label" for="fee-input">Fee / sisi <span>(%)</span></label><input id="fee-input" name="fee" inputmode="decimal" type="number" min="0" max="5" step="any" required /></div><div><label class="field-label" for="slippage-input">Slippage / sisi <span>(%)</span></label><input id="slippage-input" name="slippage" inputmode="decimal" type="number" min="0" max="5" step="any" required /></div></div>
-              <p class="cost-note">Fee dan slippage diterapkan per sisi. Maksimum 200.000 candle per pengujian; MEXC mengirim hingga 500 candle per halaman. Histori yang dipakai disimpan lokal di browser per pair dan timeframe.</p><button class="run-button" id="run-button" type="submit" disabled>Jalankan backtest <span aria-hidden="true">↗</span></button></div><p class="form-foot" id="form-foot">MEXC SPOT · LONG-ONLY · HISTORICAL</p>
-            </form></aside>
-        </section>
-        <p id="signal-note" class="signal-note" role="status" aria-live="polite">Pilih pair dan strategi untuk menampilkan sinyal.</p>
-        <section class="results-section" aria-labelledby="results-title"><div class="results-heading"><div><p class="eyebrow">HASIL BACKTEST</p><h2 id="results-title">Hasil backtest</h2></div><span class="result-period" id="result-period">BELUM ADA RUN</span></div><div id="results-content" class="result-empty"><div class="result-empty-copy"><span class="result-line" aria-hidden="true"></span><strong>Belum ada hasil.</strong><span>Atur parameter, lalu jalankan pengujian untuk menghitung metrik dan kurva ekuitas.</span></div><div class="empty-metrics" aria-label="Metrik belum tersedia"><div><span>RETURN BERSIH</span><b>—</b></div><div><span>MAX DRAWDOWN</span><b>—</b></div><div><span>TRADE</span><b>—</b></div></div></div></section>
-        <section class="method-note" id="method" aria-labelledby="method-title"><span class="method-index">METODOLOGI</span><div><h2 id="method-title">Cakupan & metodologi</h2><p>Single aktif dengan 15 indikator; Double dan Triple belum tersedia. Setiap indikator menampilkan aturan dan parameter aktif. Konfirmasi memakai candle lengkap timeframe lebih tinggi; sinyal close diuji pada open candle berikutnya. RSI divergence menunggu pivot kanan terkonfirmasi. VWAP/VPVR adalah aproksimasi OHLCV, bukan data transaksi per harga. Universe top-100 terkini memiliki survivorship bias. Fee/slippage adalah input per sisi; model tidak mencakup order book, dampak pasar, atau kualitas fill. Tidak ada eksekusi order.</p></div><span class="method-frequency">MULTI · 1m–1d</span></section>
-        <footer class="page-footer"><span>BITPULSE <span>·</span> RISET MEXC</span><span>Konfigurasi tersimpan lokal pada perangkat ini.</span></footer>
-      </div>
-    </main><div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  </div>
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#17211f" />
+    <meta
+      name="description"
+      content="BitPulse — scanner Spot MEXC dan riset multi-timeframe berbasis candle historis."
+    />
+    <title>BitPulse — Backtest MEXC</title>
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/history-core.js" defer></script>
+    <script src="/candle-store.js" defer></script>
+    <script src="/backtest-report.js" defer></script>
+    <script src="/indicator-core.js" defer></script>
+    <script src="/backtest-engine.js" defer></script>
+    <script src="/futures-core.js" defer></script>
+    <script src="/futures-app.js" defer></script>
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Langsung ke konten utama</a>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <a class="brand" href="/" aria-label="BitPulse, kembali ke Backtest"
+          ><img class="brand-mark" src="/icon.svg" alt="" width="34" height="34" /><span
+            class="brand-copy"
+            ><strong>BitPulse</strong><small>RISET PASAR</small></span
+          ></a
+        >
+        <p class="nav-caption">HALAMAN</p>
+        <nav class="side-nav" aria-label="Navigasi utama">
+          <a class="nav-link active" href="/" aria-current="page"><span>Backtest</span></a
+          ><a class="nav-link" href="/trading"><span>Perdagangan riil · belum aktif</span></a>
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="connection-block">
+            <span class="connection-label">SUMBER PASAR</span
+            ><span class="connection-name"
+              ><span class="source-glyph" aria-hidden="true">M</span>MEXC</span
+            ><span class="connection-note">Data publik · hanya baca</span>
+          </div>
+          <div class="side-foot">
+            <span class="foot-rule"></span><span>Backtest historis<br />Tanpa order</span>
+          </div>
+        </div>
+      </aside>
+      <main id="main-content" class="main-content">
+        <header class="topbar">
+          <div class="crumbs">
+            <span>BitPulse</span><span class="crumb-sep">/</span><strong>Backtest</strong>
+          </div>
+          <div class="topbar-meta">
+            <span class="data-mode">MEXC · DATA PUBLIK</span
+            ><span class="topbar-divider" aria-hidden="true"></span
+            ><span class="as-of" id="as-of">MEXC · menunggu data</span>
+          </div>
+        </header>
+        <div class="page-wrap">
+          <section class="page-intro" aria-labelledby="page-title">
+            <div class="intro-copy">
+              <p class="eyebrow"><span>BACKTEST</span><span>MEXC · SPOT &amp; FUTURES</span></p>
+              <h1 id="page-title">Backtest strategi<br /><em>dengan data historis.</em></h1>
+              <p class="intro-note">
+                Uji strategi pada data historis MEXC. Pilih Spot atau Futures USDT perpetual,
+                tentukan parameter, lalu tinjau metrik dan daftar transaksi. Ketersediaan data
+                bergantung pada pasangan dan timeframe.
+              </p>
+            </div>
+            <div class="intro-stamp" aria-label="Cakupan pasar">
+              <span class="stamp-label">PASAR TERSEDIA</span
+              ><strong>SPOT <span>·</span> FUTURES</strong><span class="stamp-rule"></span
+              ><span class="stamp-meta"
+                >SUMBER <b>MEXC</b><br />DATA <b>PUBLIK</b><br />EKSEKUSI ORDER
+                <b>NONAKTIF</b></span
+              >
+            </div>
+          </section>
+          <section class="market-layout" id="scanner" aria-label="Scanner dan konfigurasi riset">
+            <article class="universe-section" aria-labelledby="universe-title">
+              <div class="section-heading">
+                <div class="section-title-wrap">
+                  <div>
+                    <h2 id="universe-title">Pasangan Spot</h2>
+                    <p>Diurutkan berdasarkan nilai perdagangan USDT selama 24 jam.</p>
+                  </div>
+                </div>
+                <div class="table-actions">
+                  <span class="universe-count" id="pair-count">— PAIR</span>
+                </div>
+              </div>
+              <p id="refresh-note" class="status-note" role="status" aria-live="polite">
+                Mengambil ticker publik MEXC…
+              </p>
+              <div
+                class="table-scroll"
+                tabindex="0"
+                aria-label="Area tabel market, dapat digulir horizontal"
+              >
+                <table class="asset-table" aria-describedby="table-note">
+                  <thead>
+                    <tr>
+                      <th scope="col" class="rank-col">#</th>
+                      <th scope="col">PASANGAN</th>
+                      <th scope="col" class="number-col">HARGA</th>
+                      <th scope="col" class="number-col">24J</th>
+                      <th scope="col" class="number-col">VOLUME QUOTE</th>
+                      <th scope="col">RISET</th>
+                    </tr>
+                  </thead>
+                  <tbody id="universe-body" aria-busy="true">
+                    <tr class="empty-data-row">
+                      <td colspan="6">
+                        <span class="empty-mark" aria-hidden="true">…</span
+                        ><strong>Mengambil data pasar</strong><span>Menunggu respons MEXC.</span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="table-foot" id="table-note">
+                <span>SUMBER <b>MEXC Spot API</b></span
+                ><span>Quote volume USDT · 24 jam</span>
+              </div>
+            </article>
+            <aside class="config-panel" id="backtest" aria-labelledby="backtest-title">
+              <div class="config-heading">
+                <p class="eyebrow">KONFIGURASI</p>
+                <h2 id="backtest-title">Parameter backtest</h2>
+                <p>Tentukan pasangan, aturan strategi, periode historis, dan biaya.</p>
+              </div>
+              <form class="research-form" novalidate>
+                <label class="field-label" for="market-type">Pasar backtest</label
+                ><select id="market-type" name="marketType">
+                  <option value="spot" selected>Spot · long-only</option>
+                  <option value="futures">Futures · USDT perpetual</option>
+                </select>
+                <div id="futures-controls" hidden>
+                  <label class="field-label" for="f-pair">Kontrak USDT perpetual</label
+                  ><select id="f-pair">
+                    <option value="">Memuat kontrak…</option>
+                  </select>
+                  <div class="field-grid">
+                    <div>
+                      <label class="field-label" for="f-direction">Arah posisi</label
+                      ><select id="f-direction">
+                        <option value="auto" selected>Otomatis · Long + Short</option>
+                        <option value="long">Long saja</option>
+                        <option value="short">Short saja</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="field-label" for="f-timeframe">Timeframe futures</label
+                      ><select id="f-timeframe">
+                        <option value="15m">15 menit</option>
+                        <option value="1h">1 jam</option>
+                        <option value="4h">4 jam</option>
+                        <option value="1d">1 hari</option>
+                      </select>
+                    </div>
+                  </div>
+                  <p class="tf-note direction-note">
+                    Auto: saat flat, sinyal masuk membuka Long (jika sinyal bentrok, Long
+                    prioritas); sinyal lawan membalik posisi pada open candle berikutnya. Satu
+                    posisi, satu pool modal.
+                  </p>
+                  <div class="field-grid">
+                    <div>
+                      <label class="field-label" for="f-years">Periode futures</label
+                      ><select id="f-years">
+                        <option value="0.25">3 bulan</option>
+                        <option value="0.5">6 bulan</option>
+                        <option value="1" selected>1 tahun</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="field-label" for="f-leverage">Leverage (1–5×)</label
+                      ><input
+                        id="f-leverage"
+                        type="number"
+                        min="1"
+                        max="5"
+                        step="0.5"
+                        value="1"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div class="field-grid">
+                    <div>
+                      <label class="field-label" for="f-capital">Modal (USDT)</label
+                      ><input
+                        id="f-capital"
+                        type="number"
+                        min="10"
+                        step="any"
+                        value="1000"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label class="field-label" for="f-fee">Fee taker asumsi / sisi (%)</label
+                      ><input
+                        id="f-fee"
+                        type="number"
+                        min="0"
+                        max="5"
+                        step="0.001"
+                        value="0.02"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div class="field-grid">
+                    <div>
+                      <label class="field-label" for="f-slip">Slippage asumsi / sisi (%)</label
+                      ><input
+                        id="f-slip"
+                        type="number"
+                        min="0"
+                        max="5"
+                        step="0.01"
+                        value="0.05"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label class="field-label" for="f-mmr">MMR asumsi (%)</label
+                      ><input
+                        id="f-mmr"
+                        type="number"
+                        min="0"
+                        max="5"
+                        step="0.1"
+                        value="0.5"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <p class="tf-note">
+                    Fee taker default 0,02%/sisi, slippage default 0,05%/sisi, dan MMR default 0,5%
+                    adalah asumsi editable, bukan nilai/tier exchange yang dijamin. Funding memakai
+                    riwayat settlement publik. Model isolated-margin dan likuidasi disederhanakan.
+                  </p>
+                  <p id="f-note" class="tf-note" role="status" aria-live="polite">
+                    Memuat kontrak futures publik…
+                  </p>
+                </div>
+                <div id="spot-controls">
+                  <label class="field-label" for="pair-select">Pasangan Spot</label
+                  ><select id="pair-select" name="pair" required disabled>
+                    <option value="">Pilih pair</option>
+                  </select>
+                </div>
+                <div id="strategy-controls">
+                  <label class="field-label" for="strategy-family">Komposisi strategi</label
+                  ><select
+                    id="strategy-family"
+                    name="strategyFamily"
+                    aria-describedby="strategy-family-note"
+                  >
+                    <option value="single" selected>Single · satu indikator</option>
+                    <option value="double" disabled>Double · dua indikator (belum aktif)</option>
+                    <option value="triple" disabled>Triple · tiga indikator (belum aktif)</option>
+                  </select>
+                  <p class="tf-note strategy-family-note" id="strategy-family-note">
+                    Single aktif. Double dan Triple belum menggabungkan aturan; keduanya disiapkan
+                    untuk pengembangan berikutnya.
+                  </p>
+                  <label class="field-label" for="strategy-select">Indikator Single</label
+                  ><select id="strategy-select" name="strategy" required>
+                    <option value="">Pilih satu indikator</option>
+                    <optgroup label="Single · 1 indikator">
+                      <option value="ema">EMA 50/200 · crossover + filter tren</option>
+                      <option value="donchian">Donchian Channel · breakout 20/55</option>
+                      <option value="supertrend">Supertrend · ATR 10 × 3</option>
+                      <option value="macd">MACD · 12/26/9</option>
+                      <option value="rsi">RSI · 14, level dan divergence</option>
+                      <option value="bollinger">Bollinger Bands · 20/2, squeeze breakout</option>
+                      <option value="ichimoku">Ichimoku Cloud · 9/26/52</option>
+                      <option value="vwap">VWAP / Anchored VWAP</option>
+                      <option value="adx">ADX · 14, arah DI dan kekuatan tren</option>
+                      <option value="atr">ATR · 14, volatilitas dan trailing stop</option>
+                      <option value="vpvr">Volume Profile (VPVR) · aproksimasi OHLCV</option>
+                      <option value="psar">Parabolic SAR · 0,02/0,2</option>
+                      <option value="stochastic">Stochastic · 14/3/3</option>
+                      <option value="obv">OBV · konfirmasi aliran volume</option>
+                      <option value="keltner">Keltner Channel · 20/10/2</option>
+                      <option value="sma">SMA crossover · cepat / lambat (dipertahankan)</option>
+                    </optgroup>
+                  </select>
+                  <div id="strategy-params" class="strategy-params" aria-live="polite"></div>
+                </div>
+                <div id="spot-only-controls">
+                  <div class="tf-grid">
+                    <div>
+                      <label class="field-label" for="signal-tf">Timeframe sinyal</label
+                      ><select id="signal-tf" name="signalTF">
+                        <option value="1m">1 menit</option>
+                        <option value="5m">5 menit</option>
+                        <option value="15m" selected>15 menit</option>
+                        <option value="30m">30 menit</option>
+                        <option value="60m">1 jam</option>
+                        <option value="4h">4 jam</option>
+                        <option value="1d">1 hari</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="field-label" for="confirm-tf">Timeframe konfirmasi</label
+                      ><select id="confirm-tf" name="confirmTF">
+                        <option value="1m">1 menit</option>
+                        <option value="5m">5 menit</option>
+                        <option value="15m">15 menit</option>
+                        <option value="30m">30 menit</option>
+                        <option value="60m">1 jam</option>
+                        <option value="4h" selected>4 jam</option>
+                        <option value="1d">1 hari</option>
+                      </select>
+                    </div>
+                  </div>
+                  <p id="tf-note" class="tf-note" role="status" aria-live="polite">
+                    Timeframe konfirmasi harus sama atau lebih tinggi daripada timeframe sinyal.
+                  </p>
+                  <div class="field-grid">
+                    <div>
+                      <label class="field-label" for="capital-input"
+                        >Modal awal <span>(USDT)</span></label
+                      ><input
+                        id="capital-input"
+                        name="capital"
+                        inputmode="decimal"
+                        type="number"
+                        min="1"
+                        step="any"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label class="field-label" for="lookback-years">Periode uji</label
+                      ><select id="lookback-years" name="lookbackYears" required>
+                        <option value="0.25">3 bulan</option>
+                        <option value="0.5">6 bulan</option>
+                        <option value="1" selected>1 tahun</option>
+                        <option value="3">3 tahun</option>
+                        <option value="5">5 tahun</option>
+                      </select>
+                    </div>
+                  </div>
+                  <p id="period-note" class="tf-note" role="status" aria-live="polite">
+                    Estimasi candle dan halaman API mengikuti timeframe. Coverage aktual ditentukan
+                    MEXC.
+                  </p>
+                  <div class="field-grid cost-grid">
+                    <div>
+                      <label class="field-label" for="fee-input">Fee / sisi <span>(%)</span></label
+                      ><input
+                        id="fee-input"
+                        name="fee"
+                        inputmode="decimal"
+                        type="number"
+                        min="0"
+                        max="5"
+                        step="any"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label class="field-label" for="slippage-input"
+                        >Slippage / sisi <span>(%)</span></label
+                      ><input
+                        id="slippage-input"
+                        name="slippage"
+                        inputmode="decimal"
+                        type="number"
+                        min="0"
+                        max="5"
+                        step="any"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <p class="cost-note">
+                    Fee dan slippage diterapkan per sisi. Maksimum 200.000 candle per pengujian;
+                    MEXC mengirim hingga 500 candle per halaman. Histori yang dipakai disimpan lokal
+                    di browser per pair dan timeframe.
+                  </p>
+                </div>
+                <button class="run-button" id="run-button" type="submit" disabled>
+                  Jalankan backtest
+                </button>
+                <p class="form-foot" id="form-foot">MEXC SPOT · LONG-ONLY · HISTORICAL</p>
+              </form>
+            </aside>
+          </section>
+          <p id="signal-note" class="signal-note" role="status" aria-live="polite">
+            Pilih pair dan strategi untuk menampilkan sinyal.
+          </p>
+          <section class="results-section" aria-labelledby="results-title">
+            <div class="results-heading">
+              <div>
+                <p class="eyebrow">HASIL BACKTEST</p>
+                <h2 id="results-title">Hasil backtest</h2>
+              </div>
+              <span class="result-period" id="result-period">BELUM ADA RUN</span>
+            </div>
+            <div id="results-content" class="result-empty">
+              <div class="result-empty-copy">
+                <span class="result-line" aria-hidden="true"></span><strong>Belum ada hasil.</strong
+                ><span
+                  >Atur parameter, lalu jalankan pengujian untuk menghitung metrik dan kurva
+                  ekuitas.</span
+                >
+              </div>
+              <div class="empty-metrics" aria-label="Metrik belum tersedia">
+                <div><span>RETURN BERSIH</span><b>—</b></div>
+                <div><span>MAX DRAWDOWN</span><b>—</b></div>
+                <div><span>TRADE</span><b>—</b></div>
+              </div>
+            </div>
+          </section>
+          <section class="method-note" id="method" aria-labelledby="method-title">
+            <span class="method-index">METODOLOGI</span>
+            <div>
+              <h2 id="method-title">Cakupan & metodologi</h2>
+              <p>
+                Single aktif dengan 15 indikator; Double dan Triple belum tersedia. Setiap indikator
+                menampilkan aturan dan parameter aktif. Konfirmasi memakai candle lengkap timeframe
+                lebih tinggi; sinyal close diuji pada open candle berikutnya. RSI divergence
+                menunggu pivot kanan terkonfirmasi. VWAP/VPVR adalah aproksimasi OHLCV, bukan data
+                transaksi per harga. Universe top-100 terkini memiliki survivorship bias.
+                Fee/slippage adalah input per sisi; model tidak mencakup order book, dampak pasar,
+                atau kualitas fill. Tidak ada eksekusi order.
+              </p>
+            </div>
+            <span class="method-frequency">MULTI · 1m–1d</span>
+          </section>
+          <footer class="page-footer">
+            <span>BITPULSE <span>·</span> RISET MEXC</span
+            ><span>Konfigurasi tersimpan lokal pada perangkat ini.</span>
+          </footer>
+        </div>
+      </main>
+      <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    </div>
+  </body>
 </html>

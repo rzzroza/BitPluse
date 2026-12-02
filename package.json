@@ -1,0 +1,18 @@
+{
+  "name": "bitpulse",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MEXC market research and historical backtesting app",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "build": "npm run test && node scripts/build.js",
+    "format": "prettier --write index.html styles.css app.js futures-app.js futures-core.js tests/futures-core.test.js tests/ui-contract.test.js tests/design-tokens.test.js trading.html scripts/build.js && prettier --parser html --write icon.svg",
+    "format:check": "prettier --check index.html styles.css app.js futures-app.js futures-core.js tests/futures-core.test.js tests/ui-contract.test.js tests/design-tokens.test.js trading.html scripts/build.js && prettier --parser html --check icon.svg"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "prettier": "3.6.2"
+  }
+}

@@ -6,11 +6,11 @@ BitPulse menyediakan pemantauan hingga 100 pasangan Spot USDT dengan volume quot
 
 - `index.html`: halaman Backtest; pilihan Spot dan Futures USDT Perpetual berada pada formulir yang sama.
 - `trading.html` (rute `/trading`): halaman Perdagangan Riil yang secara tegas menyatakan fitur belum aktif dan tidak mengirim order.
-- Futures mendukung satu arah posisi yang dipilih (Long atau Short), leverage 1–5×, fee/slippage asumsi, dan funding historis publik. Simulasi isolated-margin dan likuidasi adalah perkiraan, bukan model bursa yang presisi; tidak ada eksekusi nyata.
+- Futures menyediakan Auto (satu posisi aktif; sinyal berlawanan membalik Long↔Short pada open candle berikutnya; saat sinyal bentrok, Long diprioritaskan), Long saja, dan Short saja. Semua mode memakai satu pool modal; leverage 1–5×, fee/slippage asumsi, dan funding historis publik tetap dihitung. Simulasi isolated-margin dan likuidasi adalah perkiraan, bukan model bursa yang presisi; tidak ada eksekusi nyata.
 
 ## Menjalankan Preview lokal
 
-Diperlukan Node.js 18 atau lebih baru dengan `fetch` bawaan; tidak ada paket npm wajib.
+Diperlukan Node.js 20 atau lebih baru. Prettier adalah dependensi pengembangan untuk pemeriksaan format; aplikasi browser tidak memiliki dependensi runtime npm.
 
 ```bash
 node dev-server.js
@@ -20,11 +20,13 @@ Buka `http://localhost:3000`. Server statis bawaan Node melayani antarmuka dan m
 
 ## Pengujian otomatis
 
-Jalankan seluruh tes tanpa dependensi tambahan:
+Jalankan seluruh tes:
 
 ```bash
-node --test tests/*.test.js
+npm run test
 ```
+
+`npm run build` menjalankan tes lebih dahulu, lalu membangun `dist/`. Build gagal bila file statis yang dirujuk HTML hilang. GitHub Actions menjalankan pemeriksaan format, seluruh tes, dan build pada setiap pull request maupun push.
 
 Tes juga mencakup parser candle futures, pendanaan, arah long/short, fee dan batas leverage. Tes meliputi sinyal semua strategi Single, parameter dan warm-up, validasi OHLCV, breakout Donchian, konfirmasi pivot kanan RSI divergence, reset anchor VWAP, invariansi prefix terhadap perubahan data masa depan, pemilihan candle konfirmasi yang telah selesai, fill pada open candle berikutnya, fee/slippage, pagination/cakupan histori, laporan analytics, dan batas/error proxy MEXC.
 
@@ -50,7 +52,7 @@ Tes juga mencakup parser candle futures, pendanaan, arah long/short, fee dan bat
    - **Keltner Channel 20/10/2:** entry ketika close menembus upper channel EMA(20) + 2 × ATR(10); exit saat close turun di bawah EMA tengah.
 4. **Konfirmasi multi-timeframe** menyediakan timeframe sinyal dan timeframe konfirmasi 1m, 5m, 15m, 30m, 1h, 4h, atau 1d; default 15m dan 4h. Konfirmasi harus sama atau lebih tinggi dan memakai kondisi bullish dari indikator Single yang sama. Hanya candle konfirmasi yang sudah selesai pada waktu keputusan yang boleh dipakai. Sinyal exit berasal dari timeframe sinyal.
 5. **Data candle** diminta melalui `GET /api/mexc?kind=klines&symbol=...&interval=...&limit=500&startTime=...&endTime=...`. Handler hanya menerima interval yang diizinkan dan limit 1–500; URL upstream selalu host resmi MEXC. Setiap request dibatasi ke jendela maksimal 500 candle. Candle yang berhasil diambil disimpan lokal di IndexedDB per pair/timeframe; halaman historis lengkap dilewati pada run berikutnya, sedangkan halaman paling baru disegarkan. Prefix kosong dicatat sementara agar pencarian awal histori tidak mengulang request yang sama. Jika tanggal awal mendahului histori pair, candle pertama yang tersedia dapat menjadi awal data; candle yang belum selesai dikeluarkan.
-6. **Eksekusi hipotetis backtest Spot** terjadi pada open candle sinyal berikutnya setelah sinyal terbentuk pada close. Model Spot hanya Long, tanpa leverage atau Short; fee dan slippage diterapkan per sisi. Untuk Futures, fill Long/Short juga memakai open candle berikutnya; margin isolated dan leverage 1–5× disimulasikan. Funding memakai rate serta waktu settlement historis; nilai posisi saat settlement diperkirakan memakai open candle berikutnya. Model tidak mensimulasikan order nyata, order book, pembulatan ukuran kontrak, dampak pasar, atau kualitas fill.
+6. **Eksekusi hipotetis** terjadi pada open candle berikutnya setelah sinyal terbentuk pada close. Model Spot hanya Long, tanpa leverage atau Short; fee dan slippage diterapkan per sisi. Futures Auto saat flat membuka Long saat ada sinyal entry (Long diprioritaskan jika sinyal entry dan exit bersamaan), lalu membalik posisi Long↔Short saat sinyal berlawanan; hanya satu posisi dan satu pool modal yang dipakai. Mode Long-only dan Short-only juga tersedia. Margin isolated, leverage 1–5×, fee/slippage, serta funding historis dihitung bersama oleh engine. Model tidak mensimulasikan order nyata, order book, pembulatan ukuran kontrak, dampak pasar, atau kualitas fill.
 7. **Pemeriksaan data dan warm-up** memvalidasi OHLC, alignment waktu, warm-up untuk indikator pada kedua timeframe, gap internal, dan candle lengkap terakhir. Backtest dimulai pada candle pertama yang masih memiliki warm-up memadai. Prefix tanpa histori dapat dilewati, tetapi gap internal atau akhir data tidak lengkap menolak run. Tidak ada harga sintetis.
 8. **Laporan** mencakup return bersih, maximum drawdown, kurva ekuitas, buy-and-hold pada periode/biaya yang sama, statistik trade, rentetan rugi, performa harian, dan jurnal transaksi. Tiap round-trip mencatat timestamp UTC, harga fill, P&L setelah fee/slippage dua sisi, return, durasi, dan alasan keluar. P&L harian ekuitas mencakup mark-to-market; realized P&L dan jumlah transaksi menghitung trade yang ditutup pada hari tersebut. Jurnal menampilkan maksimal 200 trade terbaru, sedangkan metrik memakai seluruh ledger.
 9. **Penyimpanan lokal** memakai `localStorage` untuk preferensi dan IndexedDB untuk candle serta metadata prefix kosong. Penyimpanan bersifat per browser/perangkat, bukan database server atau cache bersama; browser dapat membatasi atau menghapusnya. Jika IndexedDB tidak tersedia atau kuota habis, backtest tetap mencoba mengambil data dari MEXC.
@@ -67,7 +69,7 @@ Dokumentasi Spot MEXC mencantumkan interval 1m, 5m, 15m, 30m, 60m, 4h, dan 1d; s
 
 Cache IndexedDB diisi on-demand hanya untuk pair/timeframe yang dipakai, tanpa mengunduh 50 pair atau semua interval sekaligus. Candle tidak masuk ke repo Git atau deployment artifact. Cache bertahan untuk run berikutnya pada browser yang sama, tidak tersinkron antarperangkat, dan dapat dihapus browser saat ruang penyimpanan rendah.
 
-Request browser dan proxy dijadwalkan satu per satu dengan jeda konservatif 100 ms. Ini pengamanan lokal per browser dan per proses serverless yang hangat, bukan kuota global lintas instance/pengguna. HTTP 429/418 menghentikan akuisisi, meneruskan `Retry-After`, dan mengaktifkan cooldown lokal; tidak ada retry cepat otomatis. Fungsi upstream memiliki timeout 8 detik agar selesai sebelum batas fungsi 10 detik pada konfigurasi Vercel.
+Request browser dan proxy dijadwalkan satu per satu dengan jeda konservatif 100 ms. Ini pengamanan lokal per browser dan per proses serverless yang hangat, bukan kuota global lintas instance/pengguna. Rule project-level Vercel Firewall yang disetujui membatasi 600 request per IP per 60 detik (fixed window) dan menolak request berlebih. Rule dikelola di dashboard Vercel, tidak di-version-control bersama repo, sehingga perlu diverifikasi lagi setelah perpindahan project atau perubahan owner. HTTP 429/418 menghentikan akuisisi, meneruskan `Retry-After`, dan mengaktifkan cooldown lokal; tidak ada retry cepat otomatis. Fungsi upstream memiliki timeout 8 detik agar selesai sebelum batas fungsi 10 detik pada konfigurasi Vercel.
 
 ## Berkas utama
 
@@ -86,7 +88,7 @@ Candle kontrak MEXC dibatasi 2.000 bar per permintaan upstream; aplikasi memakai
 
 ## Vercel
 
-Aplikasi tidak memerlukan database server atau secret API. Histori disimpan di IndexedDB browser. Fungsi serverless berada di `api/mexc.js`; antarmuka dan modul `indicator-core.js` serta `backtest-engine.js` dibangun ke `dist/` oleh konfigurasi Vercel. Build menyalin kedua halaman beserta modul futures ke output statis. Sambungkan repository melalui koneksi GitHub yang disetujui pemilik, pilih preset “Other” bila diminta, dan gunakan output directory `dist`. Kuota gratis bergantung pada batas paket dan akun Vercel yang berlaku.
+Aplikasi tidak memerlukan database server atau secret API. Histori disimpan di IndexedDB browser. Fungsi serverless berada di `api/mexc.js`; `npm run build` menjalankan tes sebelum membangun output statis berdasarkan aset yang dirujuk oleh kedua halaman, sehingga daftar salin manual tidak mudah tertinggal. Konfigurasi Vercel juga memasang CSP, perlindungan framing, nosniff, kebijakan referrer, dan pembatasan izin perangkat. Firewall project saat ini memiliki rule fixed-window 600 request per IP per 60 detik dengan penolakan request berlebih; pengaturan dashboard ini bukan bagian dari repo, jadi pastikan tetap aktif setelah perubahan project/owner. Fungsi serverless tidak menyediakan penghitung global lintas instance. Kuota gratis bergantung pada batas paket dan akun Vercel yang berlaku.
 
 ## Sumber data teknis
 

@@ -18,6 +18,7 @@
   - Candle lengkap saja; warm-up, OHLC, alignment, serta gap divalidasi untuk kedua timeframe. Tampilkan progres saat mengambil halaman data.
   - Sinyal memakai close candle dan eksekusi hipotetis pada open candle berikutnya. Fee dan slippage eksplisit per sisi, posisi long tanpa leverage; tidak ada order nyata.
   - Hasil mencakup return bersih, max drawdown, trade round-trip, kurva ekuitas, tanggal, jumlah candle, timeframe, sumber/timestamp, buy-and-hold pada periode dan biaya sama, serta catatan survivorship bias.
+  - [x] Laporan rinci mencakup jurnal tiap trade (fill, waktu, P&L net, return, durasi, alasan keluar), win rate, profit factor, expectancy, rata-rata/terbesar menang-rugi, streak rugi, dan P&L harian (realized serta perubahan equity/% UTC). Jurnal UI dibatasi 200 baris terbaru, metrik memakai seluruh ledger.
 - [ ] Penyesuaian awal histori dan batas API MEXC
   - Halaman kosong di prefix awal rentang tidak menghentikan pencarian jika masih ada candle di rentang yang diminta; bila seluruh rentang kosong, berikan pesan tanpa data yang jelas.
   - Awal periode aktual disejajarkan ke timeframe sinyal setelah warm-up strategi tersedia pada timeframe sinyal dan konfirmasi; tampilkan periode diminta dan aktual, serta jangan menyebut periode yang lebih pendek sebagai lima tahun penuh.

@@ -138,3 +138,8 @@ test('futures candle proxy rejects missing volume series instead of substituting
   const handler=freshHandler();const original=global.fetch;global.fetch=async()=>makeResponse(200,JSON.stringify({success:true,data:{time:[1700000000],open:['10'],high:['12'],low:['9'],close:['11']}}));
   try {const result=await call(handler,'/api/mexc?kind=futures-klines&symbol=BTC_USDT&interval=15m&startTime=1700000000000&endTime=1700000900000');assert.equal(result.status,502);assert.match(result.body.error,/kline response/);}finally{global.fetch=original;}
 });
+
+test('futures market list retains active BTC and ETH contracts beyond the first 100 alphabetical symbols', async () => {
+  const handler=freshHandler();const original=global.fetch;const rows=Array.from({length:101},(_,i)=>({symbol:`AAA${String(i).padStart(3,'0')}_USDT`,state:0,contractSize:1,takerFeeRate:0.0002}));rows.push({symbol:'BTC_USDT',state:0,contractSize:1,takerFeeRate:0.0002},{symbol:'ETH_USDT',state:0,contractSize:1,takerFeeRate:0.0002});global.fetch=async()=>makeResponse(200,JSON.stringify({success:true,data:rows}));
+  try {const result=await call(handler,'/api/mexc?kind=futures-markets');const symbols=result.body.markets.map(x=>x.symbol);assert.equal(result.status,200);assert.equal(symbols.length,103);assert.ok(symbols.includes('BTC_USDT'));assert.ok(symbols.includes('ETH_USDT'));}finally{global.fetch=original;}
+});

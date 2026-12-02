@@ -178,7 +178,7 @@ async function handler(req, res) {
     try { data = JSON.parse(text); } catch { return send(res, 502, { error: 'MEXC returned invalid JSON.' }); }
     if (kind === 'futures-markets') {
       const rows=Array.isArray(data)?data:(data.data||[]);
-      const markets=rows.filter(x=>x&&typeof x.symbol==='string'&&/^[A-Z0-9]+_USDT$/.test(x.symbol)&&Number(x.state)===0).sort((a,b)=>a.symbol.localeCompare(b.symbol)).slice(0,100).map(x=>({symbol:x.symbol,contractSize:Number(x.contractSize),makerFeeRate:Number(x.makerFeeRate),takerFeeRate:Number(x.takerFeeRate),settleCoin:x.settleCoin,futureType:x.futureType,state:Number(x.state)})).filter(x=>x.contractSize>0&&Number.isFinite(x.takerFeeRate));
+      const markets=rows.filter(x=>x&&typeof x.symbol==='string'&&/^[A-Z0-9]+_USDT$/.test(x.symbol)&&Number(x.state)===0).sort((a,b)=>a.symbol.localeCompare(b.symbol)).map(x=>({symbol:x.symbol,contractSize:Number(x.contractSize),makerFeeRate:Number(x.makerFeeRate),takerFeeRate:Number(x.takerFeeRate),settleCoin:x.settleCoin,futureType:x.futureType,state:Number(x.state)})).filter(x=>x.contractSize>0&&Number.isFinite(x.takerFeeRate));
       return send(res,200,{markets,source:'MEXC Contract API /api/v1/contract/detail/country',fetchedAt:new Date().toISOString()});
     }
     if (kind === 'funding') { const meta=data?.data||data; const list=meta?.resultList; if(!Array.isArray(list)) return send(res,502,{error:'Unexpected MEXC funding response.'}); return send(res,200,{funding:list,totalCount:Number(meta.totalCount),totalPage:Number(meta.totalPage),currentPage:Number(meta.currentPage),source:'MEXC Contract funding history',fetchedAt:new Date().toISOString()}); }

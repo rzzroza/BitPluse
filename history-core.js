@@ -57,6 +57,7 @@
       maxRequests = 500,
       requestBudget,
       requestPage,
+      storage,
       cache,
       onProgress,
       now = () => Date.now()
@@ -82,31 +83,65 @@
       let fetchedAt = null;
 
       while (cursor <= lastOpen) {
-        if (requests >= maxRequests) throw new Error(`Batas ${maxRequests} request candle per rentang tercapai; kurangi periode atau gunakan timeframe lebih tinggi.`);
-        if (requestBudget) {
-          const count = Number.isInteger(requestBudget.count) ? requestBudget.count : 0;
-          if (Number.isInteger(requestBudget.limit) && count >= requestBudget.limit) throw new Error(`Batas ${requestBudget.limit} request candle per backtest tercapai; kurangi periode atau gunakan timeframe lebih tinggi.`);
-          requestBudget.count = count + 1;
+        if (!candles.length && storage && typeof storage.findKnownEmptyEnd === 'function') {
+          try {
+            const knownEmptyEnd = await storage.findKnownEmptyEnd(symbol, interval, cursor);
+            if (Number.isFinite(knownEmptyEnd) && knownEmptyEnd >= cursor) {
+              cursor = Math.floor(knownEmptyEnd / duration) * duration + duration;
+              continue;
+            }
+          } catch { /* stale or unavailable coverage metadata only costs another safe request */ }
         }
-        requests += 1;
-
         const pageEnd = Math.min(endTime, cursor + pageSize * duration - 1);
-        const data = await requestPage(cursor, pageEnd, pageSize);
-        fetchedAt = data && data.fetchedAt ? data.fetchedAt : fetchedAt;
-        if (data && data.symbol && data.symbol !== symbol) throw new Error('MEXC mengembalikan pair candle yang berbeda dari permintaan.');
-        if (data && data.interval && data.interval !== interval) throw new Error('MEXC mengembalikan timeframe candle yang berbeda dari permintaan.');
-        if (!data || !Array.isArray(data.candles)) throw new Error(`Respons candle ${interval} dari MEXC tidak valid.`);
-        if (data.candles.length > pageSize) throw new Error(`MEXC mengembalikan lebih dari ${pageSize} candle dalam satu halaman.`);
-        if (data.candles.some((candle) => !candle || !Number.isFinite(candle.time) || !Number.isFinite(candle.closeTime))) throw new Error(`Waktu candle ${interval} dari MEXC tidak valid.`);
-        if (data.candles.some((candle) => candle.time % duration !== 0)) throw new Error(`Alignment waktu candle ${interval} dari MEXC tidak valid.`);
-
         const currentTime = now();
-        const page = data.candles
+        let stored = [];
+        if (storage && typeof storage.readRange === 'function') {
+          try { stored = await storage.readRange(symbol, interval, cursor, pageEnd); } catch { stored = []; }
+        }
+        stored = (Array.isArray(stored) ? stored : [])
+          .filter((candle) => candle && candle.time >= cursor && candle.time <= pageEnd && candle.closeTime < currentTime && candle.time + duration <= currentTime)
+          .sort((a, b) => a.time - b.time);
+        const expectedCount = Math.floor((pageEnd - cursor) / duration) + 1;
+        const storedComplete = stored.length === expectedCount && stored.every((candle, index) => candle.time === cursor + index * duration);
+        const refreshTail = pageEnd >= lastOpen;
+        let page = stored;
+
+        if (!storedComplete || refreshTail) {
+          if (requests >= maxRequests) throw new Error(`Batas ${maxRequests} request candle per rentang tercapai; kurangi periode atau gunakan timeframe lebih tinggi.`);
+          if (requestBudget) {
+            const count = Number.isInteger(requestBudget.count) ? requestBudget.count : 0;
+            if (Number.isInteger(requestBudget.limit) && count >= requestBudget.limit) throw new Error(`Batas ${requestBudget.limit} request candle per backtest tercapai; kurangi periode atau gunakan timeframe lebih tinggi.`);
+            requestBudget.count = count + 1;
+          }
+          requests += 1;
+          const data = await requestPage(cursor, pageEnd, pageSize);
+          fetchedAt = data && data.fetchedAt ? data.fetchedAt : fetchedAt;
+          if (data && data.symbol && data.symbol !== symbol) throw new Error('MEXC mengembalikan pair candle yang berbeda dari permintaan.');
+          if (data && data.interval && data.interval !== interval) throw new Error('MEXC mengembalikan timeframe candle yang berbeda dari permintaan.');
+          if (!data || !Array.isArray(data.candles)) throw new Error(`Respons candle ${interval} dari MEXC tidak valid.`);
+          if (data.candles.length > pageSize) throw new Error(`MEXC mengembalikan lebih dari ${pageSize} candle dalam satu halaman.`);
+          if (data.candles.some((candle) => !candle || !Number.isFinite(candle.time) || !Number.isFinite(candle.closeTime))) throw new Error(`Waktu candle ${interval} dari MEXC tidak valid.`);
+          if (data.candles.some((candle) => candle.time % duration !== 0)) throw new Error(`Alignment waktu candle ${interval} dari MEXC tidak valid.`);
+          const pageByTime = new Map(stored.map((candle) => [candle.time, candle]));
+          for (const candle of data.candles) {
+            if (candle.time >= cursor && candle.time <= pageEnd && candle.closeTime < currentTime && candle.time + duration <= currentTime) pageByTime.set(candle.time, candle);
+          }
+          page = [...pageByTime.values()].sort((a, b) => a.time - b.time);
+          if (storage && typeof storage.writeCandles === 'function' && data.candles.length) {
+            try { await storage.writeCandles(symbol, interval, data.candles); } catch { /* cache quota or private mode must not block the backtest */ }
+          }
+          if (typeof onProgress === 'function') onProgress(requests);
+        }
+
+        page = page
           .filter((candle) => candle.time >= cursor && candle.time <= lastOpen && candle.closeTime < currentTime && candle.time + duration <= currentTime)
           .sort((a, b) => a.time - b.time);
 
         if (!page.length) {
           if (!candles.length) {
+            if (storage && typeof storage.markEmptyRange === 'function') {
+              try { await storage.markEmptyRange(symbol, interval, cursor, pageEnd); } catch { /* best-effort negative cache */ }
+            }
             cursor = pageEnd + 1;
             if (typeof onProgress === 'function') onProgress(requests);
             continue;
@@ -126,7 +161,7 @@
         const next = candles.at(-1).time + duration;
         if (next <= cursor) throw new Error(`Cursor pagination ${interval} tidak bergerak maju.`);
         cursor = next;
-        if (typeof onProgress === 'function') onProgress(requests);
+        if (!storedComplete && typeof onProgress === 'function') onProgress(requests);
       }
 
       if (!candles.length) throw new Error(`MEXC tidak memiliki candle ${interval} yang lengkap pada seluruh rentang ${new Date(firstOpen).toLocaleDateString('id-ID')}–${new Date(lastOpen).toLocaleDateString('id-ID')}.`);

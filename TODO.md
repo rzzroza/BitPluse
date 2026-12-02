@@ -23,6 +23,10 @@
   - Awal periode aktual disejajarkan ke timeframe sinyal setelah warm-up strategi tersedia pada timeframe sinyal dan konfirmasi; tampilkan periode diminta dan aktual, serta jangan menyebut periode yang lebih pendek sebagai lima tahun penuh.
   - Gap setelah candle pertama, OHLC/alignment invalid, warm-up tidak cukup, atau histori yang tidak mencapai candle lengkap terakhir tetap menolak run. Jangan menginterpolasi atau menutupi data hilang.
   - Batas 500 candle per halaman, maksimum data dan jumlah request, timeout, serta jadwal request dipatuhi. HTTP 429/418 menghentikan run, menghormati `Retry-After`, dan tidak memicu retry cepat.
+- [ ] Cache histori lokal on-demand
+  - Candle historis disimpan di IndexedDB browser dengan kunci pair, timeframe, dan waktu; histori hanya diambil untuk pair/timeframe yang digunakan, bukan seluruh 50 pair atau seluruh interval.
+  - Halaman historis lokal yang lengkap digunakan ulang tanpa request MEXC; halaman terbaru disegarkan pada run berikutnya dan prefix kosong memiliki cache sementara agar tidak terus diminta ulang.
+  - Kegagalan IndexedDB, mode privat, atau kuota storage tidak boleh menggagalkan backtest yang dapat diambil dari MEXC. Cache tetap per perangkat/browser, tidak di-commit ke Git, dan tidak dijanjikan lintas perangkat.
 - [ ] Bahasa antarmuka
   - Ganti microcopy yang bertele-tele atau terdengar seperti tutorial pemula dengan label dan status ringkas bergaya meja riset; pertahankan instruksi yang perlu, status error, dan batasan metodologi penting.
 - [ ] README mesin

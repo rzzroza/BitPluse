@@ -1,5 +1,5 @@
 {
-  "buildCommand": "mkdir -p dist && cp index.html app.js history-core.js styles.css icon.svg manus-routes.json dist/",
+  "buildCommand": "mkdir -p dist && cp index.html app.js history-core.js candle-store.js styles.css icon.svg manus-routes.json dist/",
   "outputDirectory": "dist",
   "functions": {
     "api/mexc.js": {

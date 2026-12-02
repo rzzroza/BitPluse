@@ -309,6 +309,7 @@
       maxCandles: MAX_HISTORY_CANDLES,
       maxRequests: MAX_CANDLE_REQUESTS_PER_RANGE,
       requestBudget,
+      storage: window.BitPulseCandleStore,
       cache: candleCache,
       onProgress,
       requestPage: (cursor, rangeEnd, limit) => {

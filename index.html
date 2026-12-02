@@ -9,6 +9,7 @@
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="stylesheet" href="/styles.css" />
   <script src="/history-core.js" defer></script>
+  <script src="/candle-store.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -37,7 +38,7 @@
               <div class="field-grid"><div><label class="field-label" for="capital-input">Modal awal <span>(USDT)</span></label><input id="capital-input" name="capital" inputmode="decimal" type="number" min="1" step="any" required /></div><div><label class="field-label" for="lookback-years">Periode uji</label><select id="lookback-years" name="lookbackYears" required><option value="0.25">3 bulan</option><option value="0.5">6 bulan</option><option value="1" selected>1 tahun</option><option value="3">3 tahun</option><option value="5">5 tahun</option></select></div></div>
               <p id="period-note" class="tf-note" role="status" aria-live="polite">Estimasi candle dan halaman API mengikuti timeframe. Coverage aktual ditentukan MEXC.</p>
               <div class="field-grid cost-grid"><div><label class="field-label" for="fee-input">Fee / sisi <span>(%)</span></label><input id="fee-input" name="fee" inputmode="decimal" type="number" min="0" max="5" step="any" required /></div><div><label class="field-label" for="slippage-input">Slippage / sisi <span>(%)</span></label><input id="slippage-input" name="slippage" inputmode="decimal" type="number" min="0" max="5" step="any" required /></div></div>
-              <p class="cost-note">Fee dan slippage diterapkan per sisi. Maksimum 200.000 candle per pengujian; MEXC mengirim hingga 500 candle per halaman.</p><button class="run-button" id="run-button" type="submit" disabled>Jalankan backtest <span aria-hidden="true">↗</span></button><p class="form-foot">MEXC SPOT · LONG-ONLY · HISTORICAL</p>
+              <p class="cost-note">Fee dan slippage diterapkan per sisi. Maksimum 200.000 candle per pengujian; MEXC mengirim hingga 500 candle per halaman. Histori yang dipakai disimpan lokal di browser per pair dan timeframe.</p><button class="run-button" id="run-button" type="submit" disabled>Jalankan backtest <span aria-hidden="true">↗</span></button><p class="form-foot">MEXC SPOT · LONG-ONLY · HISTORICAL</p>
             </form></aside>
         </section>
         <p id="signal-note" class="signal-note" role="status" aria-live="polite">Pilih pair dan strategi untuk menampilkan sinyal.</p>

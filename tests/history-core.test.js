@@ -43,6 +43,24 @@ test('melompati halaman prefix kosong sebelum data tertua yang tersedia', async 
   assert.deepEqual(calls.map((call) => call.startTime), [1_000, 3_000, 5_000, 7_000]);
 });
 
+test('memakai metadata prefix kosong lokal sebelum histori mulai tanpa melewati candle awal', async () => {
+  const calls = [];
+  const candles = [4_000, 5_000, 6_000].map((time) => candle(time, 1_000));
+  const skipped = [];
+  const storage = {
+    async findKnownEmptyEnd(symbol, interval, time) { return time <= 2_999 ? 2_999 : null; },
+    async markEmptyRange(symbol, interval, start, end) { skipped.push([start, end]); }
+  };
+  const result = await loadCandleRange(rangeOptions({
+    candles, calls, endTime: 6_999, pageSize: 2,
+    extra: { storage }
+  }));
+  assert.equal(result.candles[0].time, 4_000);
+  assert.equal(result.requests, 2);
+  assert.deepEqual(calls.map((call) => call.startTime), [3_000, 5_000]);
+  assert.deepEqual(skipped, []);
+});
+
 test('menjelaskan dengan jelas jika seluruh rentang tidak memiliki candle', async () => {
   await assert.rejects(
     loadCandleRange(rangeOptions({ candles: [] })),
@@ -76,6 +94,32 @@ test('mematuhi batas halaman 500 dan mengambil halaman berikutnya dari cursor ya
   assert.deepEqual(calls.map((call) => call.startTime), [startTime, startTime + 500 * duration]);
   assert.ok(calls.every((call) => call.limit === 500));
   assert.ok(calls.every((call) => call.endTime <= call.startTime + 500 * duration - 1));
+});
+
+test('memakai histori lokal pada run berikutnya dan hanya menyegarkan halaman terbaru', async () => {
+  const duration = 1_000;
+  const startTime = 1_000;
+  const candles = Array.from({ length: 501 }, (_, index) => candle(startTime + index * duration, duration));
+  const endTime = startTime + candles.length * duration - 1;
+  const local = new Map();
+  const storage = {
+    async readRange(symbol, interval, start, end) {
+      return [...local.values()].filter((item) => item.time >= start && item.time <= end);
+    },
+    async writeCandles(symbol, interval, items) {
+      for (const item of items) local.set(item.time, item);
+      return true;
+    }
+  };
+  const firstCalls = [];
+  const first = await loadCandleRange(rangeOptions({ candles, calls: firstCalls, startTime, endTime, duration, pageSize: 500, extra: { storage, maxCandles: 600 } }));
+  assert.equal(first.requests, 2);
+  const secondCalls = [];
+  const second = await loadCandleRange(rangeOptions({ candles, calls: secondCalls, startTime, endTime, duration, pageSize: 500, extra: { storage, maxCandles: 600 } }));
+  assert.equal(second.requests, 1);
+  assert.equal(second.candles.length, 501);
+  assert.equal(secondCalls.length, 1);
+  assert.equal(secondCalls[0].startTime, startTime + 500 * duration);
 });
 
 test('menghormati batas request total untuk mencegah pagination ekstrem', async () => {

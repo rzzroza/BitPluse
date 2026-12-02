@@ -1,6 +1,12 @@
-# BitPulse — MEXC Research Desk
+# BitPulse — Riset Pasar MEXC
 
-BitPulse adalah meja riset pasar Spot MEXC. Aplikasi mengambil snapshot hingga 50 pasangan USDT dengan quote volume 24 jam tertinggi, menghitung sinyal teknikal dari candle historis, dan menjalankan backtest multi-timeframe. Aplikasi ini **bukan bot trading**: tidak memiliki login exchange, API key, endpoint privat, maupun fungsi untuk membuat, mengubah, atau membatalkan order.
+BitPulse menyediakan pemantauan hingga 100 pasangan Spot USDT dengan volume quote 24 jam tertinggi, serta backtest historis Spot dan Futures USDT Perpetual MEXC. Aplikasi ini hanya untuk riset: tidak memiliki login exchange, API key, endpoint privat, maupun fungsi untuk membuat, mengubah, atau membatalkan order. Halaman Perdagangan Riil merupakan penanda fitur yang belum dibangun.
+
+## Halaman
+
+- `index.html`: halaman Backtest; pilihan Spot dan Futures USDT Perpetual berada pada formulir yang sama.
+- `trading.html` (rute `/trading`): halaman Perdagangan Riil yang secara tegas menyatakan fitur belum aktif dan tidak mengirim order.
+- Futures mendukung satu arah posisi yang dipilih (Long atau Short), leverage 1–5×, fee/slippage asumsi, dan funding historis publik. Simulasi isolated-margin dan likuidasi adalah perkiraan, bukan model bursa yang presisi; tidak ada eksekusi nyata.
 
 ## Menjalankan Preview lokal
 
@@ -20,11 +26,11 @@ Jalankan seluruh tes tanpa dependensi tambahan:
 node --test tests/*.test.js
 ```
 
-Tes meliputi sinyal semua strategi Single, parameter dan warm-up, validasi OHLCV, breakout Donchian, konfirmasi pivot kanan RSI divergence, reset anchor VWAP, invariansi prefix terhadap perubahan data masa depan, pemilihan candle konfirmasi yang telah selesai, fill pada open candle berikutnya, fee/slippage, pagination/cakupan histori, laporan analytics, dan batas/error proxy MEXC.
+Tes juga mencakup parser candle futures, pendanaan, arah long/short, fee dan batas leverage. Tes meliputi sinyal semua strategi Single, parameter dan warm-up, validasi OHLCV, breakout Donchian, konfirmasi pivot kanan RSI divergence, reset anchor VWAP, invariansi prefix terhadap perubahan data masa depan, pemilihan candle konfirmasi yang telah selesai, fill pada open candle berikutnya, fee/slippage, pagination/cakupan histori, laporan analytics, dan batas/error proxy MEXC.
 
 ## Cara kerja mesin
 
-1. **Scanner** meminta `GET /api/mexc?kind=markets`. Proxy mengakses ticker 24 jam publik MEXC, memilih simbol berakhiran `USDT`, menormalisasi perubahan harga menjadi persen, mengurutkan menurut `quoteVolume`, lalu mengembalikan paling banyak 50 pair. Volume yang dipakai adalah quote volume USDT.
+1. **Daftar pasar** meminta `GET /api/mexc?kind=markets`. Proxy mengakses ticker 24 jam publik MEXC, memilih simbol berakhiran `USDT`, menormalisasi perubahan harga menjadi persen, mengurutkan menurut `quoteVolume`, lalu mengembalikan paling banyak 100 pasangan. Volume yang dipakai adalah quote volume USDT.
 2. **Pemilihan pair dan strategi** mengisi parameter riset. Komposisi **Single** aktif dan menjalankan satu indikator per backtest. **Double** dan **Triple** hanya tampil sebagai pilihan yang dinonaktifkan untuk pengembangan berikutnya; keduanya belum menggabungkan indikator dan tidak boleh dianggap tersedia. Lima belas indikator Single yang diminta tersedia dengan parameter awal dan aturan berikut; SMA crossover lama dipertahankan sebagai pilihan tambahan.
 3. **Aturan indikator Single** memakai candle OHLCV yang sudah tersedia:
    - **EMA 50/200:** entry ketika EMA50 menembus EMA200 ke atas dengan close di atas EMA200; exit pada crossover turun. Konfirmasi bullish: EMA50 > EMA200.
@@ -44,7 +50,7 @@ Tes meliputi sinyal semua strategi Single, parameter dan warm-up, validasi OHLCV
    - **Keltner Channel 20/10/2:** entry ketika close menembus upper channel EMA(20) + 2 × ATR(10); exit saat close turun di bawah EMA tengah.
 4. **Konfirmasi multi-timeframe** menyediakan timeframe sinyal dan timeframe konfirmasi 1m, 5m, 15m, 30m, 1h, 4h, atau 1d; default 15m dan 4h. Konfirmasi harus sama atau lebih tinggi dan memakai kondisi bullish dari indikator Single yang sama. Hanya candle konfirmasi yang sudah selesai pada waktu keputusan yang boleh dipakai. Sinyal exit berasal dari timeframe sinyal.
 5. **Data candle** diminta melalui `GET /api/mexc?kind=klines&symbol=...&interval=...&limit=500&startTime=...&endTime=...`. Handler hanya menerima interval yang diizinkan dan limit 1–500; URL upstream selalu host resmi MEXC. Setiap request dibatasi ke jendela maksimal 500 candle. Candle yang berhasil diambil disimpan lokal di IndexedDB per pair/timeframe; halaman historis lengkap dilewati pada run berikutnya, sedangkan halaman paling baru disegarkan. Prefix kosong dicatat sementara agar pencarian awal histori tidak mengulang request yang sama. Jika tanggal awal mendahului histori pair, candle pertama yang tersedia dapat menjadi awal data; candle yang belum selesai dikeluarkan.
-6. **Eksekusi hipotetis backtest** terjadi pada open candle sinyal berikutnya setelah sinyal terbentuk pada close. Tidak ada fill pada close yang sama. Model long-only memakai seluruh modal yang tersedia, tanpa leverage atau short. Fee dan slippage yang dimasukkan pengguna diterapkan pada setiap sisi transaksi; posisi terbuka ditutup hipotetis pada close candle terakhir. Model tidak mensimulasikan order, order book, kapasitas fill, atau market impact.
+6. **Eksekusi hipotetis backtest Spot** terjadi pada open candle sinyal berikutnya setelah sinyal terbentuk pada close. Model Spot hanya Long, tanpa leverage atau Short; fee dan slippage diterapkan per sisi. Untuk Futures, fill Long/Short juga memakai open candle berikutnya; margin isolated dan leverage 1–5× disimulasikan. Funding memakai rate serta waktu settlement historis; nilai posisi saat settlement diperkirakan memakai open candle berikutnya. Model tidak mensimulasikan order nyata, order book, pembulatan ukuran kontrak, dampak pasar, atau kualitas fill.
 7. **Pemeriksaan data dan warm-up** memvalidasi OHLC, alignment waktu, warm-up untuk indikator pada kedua timeframe, gap internal, dan candle lengkap terakhir. Backtest dimulai pada candle pertama yang masih memiliki warm-up memadai. Prefix tanpa histori dapat dilewati, tetapi gap internal atau akhir data tidak lengkap menolak run. Tidak ada harga sintetis.
 8. **Laporan** mencakup return bersih, maximum drawdown, kurva ekuitas, buy-and-hold pada periode/biaya yang sama, statistik trade, rentetan rugi, performa harian, dan jurnal transaksi. Tiap round-trip mencatat timestamp UTC, harga fill, P&L setelah fee/slippage dua sisi, return, durasi, dan alasan keluar. P&L harian ekuitas mencakup mark-to-market; realized P&L dan jumlah transaksi menghitung trade yang ditutup pada hari tersebut. Jurnal menampilkan maksimal 200 trade terbaru, sedangkan metrik memakai seluruh ledger.
 9. **Penyimpanan lokal** memakai `localStorage` untuk preferensi dan IndexedDB untuk candle serta metadata prefix kosong. Penyimpanan bersifat per browser/perangkat, bukan database server atau cache bersama; browser dapat membatasi atau menghapusnya. Jika IndexedDB tidak tersedia atau kuota habis, backtest tetap mencoba mengambil data dari MEXC.
@@ -53,7 +59,7 @@ Tes meliputi sinyal semua strategi Single, parameter dan warm-up, validasi OHLCV
 
 Data VWAP dan VPVR yang tersedia adalah candle OHLCV, bukan transaksi individual beserta volume pada tiap harga. Karena itu VWAP menggunakan typical price candle sebagai input berbobot volume; VPVR mengalokasikan seluruh volume candle ke satu bin berdasarkan typical price. VPVR adalah estimasi distribusi volume, bukan profil transaksi tick-by-tick. RSI divergence memakai pivot high/low yang terkonfirmasi dan sengaja terlambat sampai candle kanan tersedia untuk mencegah lookahead. ATR berdiri sendiri bukan arah; trigger breakout dan Chandelier stop didefinisikan eksplisit.
 
-Universe scanner adalah top-50 **saat ini**, bukan konstituen historis point-in-time, sehingga backtest berpotensi mengalami survivorship bias. Candle bersumber dari pasar publik satu exchange. Simulasi tidak memodelkan order book, ukuran minimum, dampak pasar, pajak, atau jaminan fill. Fee/slippage adalah asumsi pengguna dan bukan tarif terverifikasi. Hasil backtest bukan prediksi maupun rekomendasi finansial.
+Universe Spot adalah top-100 **saat ini**, bukan konstituen historis point-in-time, sehingga backtest berpotensi mengalami survivorship bias. Candle bersumber dari pasar publik satu exchange. Simulasi tidak memodelkan order book, ukuran minimum/pembulatan kontrak, dampak pasar, pajak, atau jaminan fill. Fee, slippage, dan MMR adalah asumsi pengguna, bukan tarif atau margin terverifikasi untuk setiap kontrak. Hasil backtest bukan prediksi maupun rekomendasi finansial.
 
 ## Interval dan batas histori
 
@@ -65,18 +71,22 @@ Request browser dan proxy dijadwalkan satu per satu dengan jeda konservatif 100 
 
 ## Berkas utama
 
-- `index.html`, `styles.css`, `app.js` — antarmuka riset, pemilihan parameter, status sinyal, validasi periode, dan laporan.
+- `index.html`, `styles.css`, `app.js`, `futures-app.js` — halaman Backtest terpadu, pemilihan parameter, status sinyal, validasi periode, dan laporan.
 - `indicator-core.js` — metadata, parameter/default, validasi, warm-up, status bullish, dan kalkulasi sinyal seluruh indikator Single; dapat dipakai browser maupun Node.
-- `backtest-engine.js`, `backtest-report.js` — konfirmasi candle selesai, fill/posisi/biaya, statistik trade, dan performa harian.
+- `futures-core.js` — parser candle kontrak, normalisasi funding, perhitungan futures transparan. `backtest-engine.js`, `backtest-report.js` — konfirmasi candle selesai, fill/posisi/biaya, statistik trade, dan performa harian.
 - `history-core.js`, `candle-store.js` — pagination/cakupan histori dan cache IndexedDB on-demand.
-- `api/mexc.js` — proxy serverless GET-only untuk ticker dan candle Spot publik MEXC.
+- `api/mexc.js` — proxy serverless GET-only untuk ticker/candle Spot dan data publik kontrak/funding MEXC.
 - `tests/*.test.js` — regression tests Node untuk indikator, backtest, histori, report, dan batas/error proxy.
 - `dev-server.js`, `manus-routes.json` — Preview lokal dan daftar route halaman.
 - `plan.md`, `TODO.md`, `research-notes.md` — keputusan implementasi, kriteria outcome, dan catatan riset.
 
+## Futures: batas model
+
+Candle kontrak MEXC dibatasi 2.000 bar per permintaan upstream; aplikasi memakai hingga 20 permintaan candle per run. Funding dibatasi 1.000 entri per halaman dan paling banyak 10 halaman, lalu pengambilan berhenti setelah tersedia settlement sebelum awal periode yang diminta. Simulasi menolak coverage candle/funding yang tidak lengkap atau memiliki gap settlement melebihi siklus yang dilaporkan. Ambang likuidasi isolated-margin adalah estimasi berdasarkan entry, leverage, dan MMR tetap; tidak memuat tier risiko, maintenance margin dinamis, biaya likuidasi, pembulatan kuantitas, atau aturan close-out bursa. Candle OHLC juga tidak menentukan urutan harga intrabar. Fee/slippage adalah masukan pengguna, bukan tarif kontrak yang dijamin.
+
 ## Vercel
 
-Aplikasi tidak memerlukan database server atau secret API. Histori disimpan di IndexedDB browser. Fungsi serverless berada di `api/mexc.js`; antarmuka dan modul `indicator-core.js` serta `backtest-engine.js` dibangun ke `dist/` oleh konfigurasi Vercel. Sambungkan repository melalui koneksi GitHub yang disetujui pemilik, pilih preset “Other” bila diminta, dan gunakan output directory `dist`. Kuota gratis bergantung pada batas paket dan akun Vercel yang berlaku.
+Aplikasi tidak memerlukan database server atau secret API. Histori disimpan di IndexedDB browser. Fungsi serverless berada di `api/mexc.js`; antarmuka dan modul `indicator-core.js` serta `backtest-engine.js` dibangun ke `dist/` oleh konfigurasi Vercel. Build menyalin kedua halaman beserta modul futures ke output statis. Sambungkan repository melalui koneksi GitHub yang disetujui pemilik, pilih preset “Other” bila diminta, dan gunakan output directory `dist`. Kuota gratis bergantung pada batas paket dan akun Vercel yang berlaku.
 
 ## Sumber data teknis
 

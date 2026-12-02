@@ -1,9 +1,6 @@
 {
-  "buildCommand": "mkdir -p dist && cp index.html app.js history-core.js candle-store.js backtest-report.js indicator-core.js backtest-engine.js styles.css icon.svg manus-routes.json dist/",
+  "buildCommand": "mkdir -p dist && cp index.html trading.html app.js futures-app.js history-core.js candle-store.js backtest-report.js indicator-core.js backtest-engine.js futures-core.js styles.css icon.svg manus-routes.json dist/",
   "outputDirectory": "dist",
-  "functions": {
-    "api/mexc.js": {
-      "maxDuration": 10
-    }
-  }
+  "functions": {"api/mexc.js": {"maxDuration": 10}},
+  "rewrites": [{"source": "/trading", "destination": "/trading.html"}]
 }

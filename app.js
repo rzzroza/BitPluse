@@ -18,7 +18,7 @@
   const MAX_RETRY_AFTER_MS = 3 * 24 * 60 * 60 * 1000;
   const inputIds = ['capital-input', 'lookback-years', 'fee-input', 'slippage-input'];
   const els = {
-    stamp: $('#as-of'), body: $('#universe-body'), refresh: $('#refresh-button'), note: $('#refresh-note'), count: $('#pair-count'),
+    stamp: $('#as-of'), body: $('#universe-body'), note: $('#refresh-note'), count: $('#pair-count'),
     pair: $('#pair-select'), strategy: $('#strategy-select'), params: $('#strategy-params'), signalTF: $('#signal-tf'), confirmTF: $('#confirm-tf'),
     lookback: $('#lookback-years'), periodNote: $('#period-note'), form: $('.research-form'), run: $('#run-button'), results: $('#results-content'),
     period: $('#result-period'), toast: $('#toast'), signal: $('#signal-note')
@@ -155,7 +155,7 @@
 
   async function loadMarkets() {
     if (marketBusy) return;
-    marketBusy = true; els.refresh.disabled = true; els.refresh.setAttribute('aria-busy', 'true');
+    marketBusy = true;
     if (!markets.length) { setMarketState('loading', 'Mengambil ticker Spot MEXC…'); showTableMessage('Mengambil data pasar', 'Menunggu respons MEXC.'); }
     else setMarketState('loading', 'Memperbarui snapshot ticker MEXC…');
     try {
@@ -174,7 +174,7 @@
       setMarketState('error', `Gagal mengambil MEXC: ${detail}`);
       if (!markets.length) showTableMessage('Endpoint data tidak tersedia', detail);
       announce(`MEXC: ${detail}`);
-    } finally { marketBusy = false; els.refresh.disabled = false; els.refresh.removeAttribute('aria-busy'); updateReady(); }
+    } finally { marketBusy = false; updateReady(); }
   }
 
   function selectedStrategyConfig() { return Object.fromEntries([...els.params.querySelectorAll('[data-param]')].map((input) => [input.dataset.param, Number(input.value)])); }
@@ -234,6 +234,7 @@
   }
   function periodFits(years, signalTF, confirmTF) { return estimatedWindow(years, signalTF, confirmTF, currentWarmup()).totalBars <= MAX_HISTORY_CANDLES; }
   function isValid() {
+    if (byId('market-type')?.value === 'futures') return !!window.BitPulseFuturesUI?.ready();
     if (!markets.length || !els.pair.value || !els.strategy.value || !parametersValid() || !timeframeValid()) return false;
     if (inputIds.some((id) => byId(id).value.trim() === '')) return false;
     const value = inputs();
@@ -249,6 +250,7 @@
       els.confirmTF.setCustomValidity(invalid ? message : '');
       const hint = byId('tf-note'); if (hint) { hint.textContent = message; hint.classList.toggle('invalid-note', invalid); }
     }
+    if (byId('market-type')?.value === 'futures') { els.run.disabled = backtestBusy || !isValid(); return; }
     const years = Number(els.lookback.value); const signalTF = els.signalTF.value; const confirmTF = els.confirmTF.value;
     for (const option of els.lookback.options) option.disabled = !periodFits(Number(option.value), signalTF, confirmTF);
     const estimate = estimatedWindow(years, signalTF, confirmTF, currentWarmup());
@@ -410,9 +412,14 @@
   if (saved['confirm-tf'] && TF_MS[saved['confirm-tf']]) els.confirmTF.value = saved['confirm-tf'];
   els.signalTF.addEventListener('change', () => { persistInput('signal-tf', els.signalTF.value); syncStrategyRule(); updateReady(); updateSelectedSignal(); });
   els.confirmTF.addEventListener('change', () => { persistInput('confirm-tf', els.confirmTF.value); syncStrategyRule(); updateReady(); updateSelectedSignal(); });
-  els.refresh.addEventListener('click', loadMarkets);
   els.pair.addEventListener('change', () => { if (els.pair.value) selectPair(els.pair.value); else { updateReady(); els.signal.textContent = 'Pilih pasangan untuk menampilkan sinyal.'; } });
   els.strategy.addEventListener('change', renderStrategyParams); els.form.addEventListener('input', updateReady);
-  els.form.addEventListener('submit', (event) => { event.preventDefault(); executeBacktest(); });
+  if (byId('market-type')) {
+    const marketType = byId('market-type');
+    const spotControls = byId('spot-controls'), futuresControls = byId('futures-controls');
+    const setMarketType = () => { const futures = marketType.value === 'futures'; spotControls.hidden = futures; futuresControls.hidden = !futures; for (const input of spotControls.querySelectorAll('input,select')) input.disabled = futures; for (const input of futuresControls.querySelectorAll('input,select')) input.disabled = !futures; byId('form-foot').textContent = futures ? 'MEXC USDT PERPETUAL · LONG / SHORT · DATA HISTORIS · TANPA ORDER' : 'MEXC SPOT · LONG SAJA · DATA HISTORIS'; updateReady(); };
+    marketType.addEventListener('change', setMarketType); setMarketType();
+  }
+  els.form.addEventListener('submit', (event) => { event.preventDefault(); if (byId('market-type')?.value === 'futures') window.BitPulseFuturesUI?.run(event); else executeBacktest(); });
   renderStrategyParams(); updateReady(); loadMarkets();
 })();

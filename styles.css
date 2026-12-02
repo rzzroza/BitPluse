@@ -215,3 +215,11 @@ a { color: inherit; }
 .report-table caption.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @media (max-width: 700px) { .report-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .report-metrics > div:nth-child(odd) { border-left: 0; } .report-metrics > div:nth-child(n + 3) { border-top: 1px solid var(--line); } .report-heading { align-items: flex-start; flex-direction: column; gap: 3px; } }
 @media (max-width: 420px) { .report-table { min-width: 640px; } .report-metrics > div { padding: 8px 7px; } .report-metrics b { font-size: 12px; } }
+
+/* Lightweight page transitions; disabled for users who request reduced motion. */
+@keyframes page-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+.page-wrap { animation: page-enter .28s ease-out both; }
+.market-row { transition: background-color .16s ease; }
+.run-button { transition: background-color .16s ease, transform .16s ease; }
+.run-button:not(:disabled):hover { background: #11684a; transform: translateY(-1px); }
+@media (prefers-reduced-motion: reduce) { .page-wrap { animation: none; } .run-button:not(:disabled):hover { transform: none; } }

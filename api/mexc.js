@@ -8,6 +8,7 @@ const MAX_RETRY_AFTER_SECONDS = 3 * 24 * 60 * 60;
 const UPSTREAM_REQUEST_GAP_MS = 100;
 const MAX_QUEUE_WAIT_MS = 1_000;
 const INTERVALS = new Set(['1m', '5m', '15m', '30m', '60m', '4h', '1d']);
+const FUTURE_INTERVALS = new Set(['1m','5m','15m','30m','60m','4h','8h','1d','1w','1M']);
 
 // Best-effort pacing within one warm serverless instance; no shared database is required.
 let nextUpstreamAt = 0;
@@ -118,8 +119,23 @@ async function handler(req, res) {
       query.set('endTime', String(endTime));
     }
     upstream = `/api/v3/klines?${query.toString()}`;
+  } else if (kind === 'futures-markets') {
+    if ([...params.keys()].some(key => key !== 'kind')) return send(res,400,{error:'futures-markets accepts only kind.'});
+    upstream='/api/v1/contract/detail/country';
+  } else if (kind === 'futures-klines') {
+    const allowed=new Set(['kind','symbol','interval','startTime','endTime']); if ([...params.keys()].some(key=>!allowed.has(key))) return send(res,400,{error:'Unsupported query parameter.'});
+    const symbol=params.get('symbol'), interval=params.get('interval')||'15m'; const start=parseTimestamp(params.get('startTime')), end=parseTimestamp(params.get('endTime'));
+    if (!/^[A-Z0-9]{2,20}_USDT$/.test(symbol||'')) return send(res,400,{error:'Invalid futures symbol; expected BASE_USDT.'});
+    if (!FUTURE_INTERVALS.has(interval)||!start||!end||start>=end||end-start>6*366*86400000) return send(res,400,{error:'Invalid futures interval/range (maximum six years).'});
+    const name=({ '1m':'Min1','5m':'Min5','15m':'Min15','30m':'Min30','60m':'Min60','4h':'Hour4','8h':'Hour8','1d':'Day1','1w':'Week1','1M':'Month1'})[interval];
+    upstream=`/api/v1/contract/kline/${encodeURIComponent(symbol)}?${new URLSearchParams({interval:name,start:String(Math.floor(start/1000)),end:String(Math.floor(end/1000))})}`;
+  } else if (kind === 'funding') {
+    const allowed=new Set(['kind','symbol','pageNum','pageSize']); if ([...params.keys()].some(key=>!allowed.has(key))) return send(res,400,{error:'Unsupported query parameter.'});
+    const symbol=params.get('symbol'), pageNum=Number(params.get('pageNum')||1), pageSize=Number(params.get('pageSize')||1000);
+    if(!/^[A-Z0-9]{2,20}_USDT$/.test(symbol||'')||!Number.isInteger(pageNum)||pageNum<1||!Number.isInteger(pageSize)||pageSize<1||pageSize>1000) return send(res,400,{error:'Invalid funding query; pageSize max 1000.'});
+    upstream=`/api/v1/contract/funding_rate/history?${new URLSearchParams({symbol,page_num:String(pageNum),page_size:String(pageSize)})}`;
   } else {
-    return send(res, 400, { error: 'Unsupported operation. Use kind=markets or kind=klines.' });
+    return send(res, 400, { error: 'Unsupported operation.' });
   }
 
   try {
@@ -160,12 +176,19 @@ async function handler(req, res) {
     }
     let data;
     try { data = JSON.parse(text); } catch { return send(res, 502, { error: 'MEXC returned invalid JSON.' }); }
+    if (kind === 'futures-markets') {
+      const rows=Array.isArray(data)?data:(data.data||[]);
+      const markets=rows.filter(x=>x&&typeof x.symbol==='string'&&/^[A-Z0-9]+_USDT$/.test(x.symbol)&&Number(x.state)===0).sort((a,b)=>a.symbol.localeCompare(b.symbol)).slice(0,100).map(x=>({symbol:x.symbol,contractSize:Number(x.contractSize),makerFeeRate:Number(x.makerFeeRate),takerFeeRate:Number(x.takerFeeRate),settleCoin:x.settleCoin,futureType:x.futureType,state:Number(x.state)})).filter(x=>x.contractSize>0&&Number.isFinite(x.takerFeeRate));
+      return send(res,200,{markets,source:'MEXC Contract API /api/v1/contract/detail/country',fetchedAt:new Date().toISOString()});
+    }
+    if (kind === 'funding') { const meta=data?.data||data; const list=meta?.resultList; if(!Array.isArray(list)) return send(res,502,{error:'Unexpected MEXC funding response.'}); return send(res,200,{funding:list,totalCount:Number(meta.totalCount),totalPage:Number(meta.totalPage),currentPage:Number(meta.currentPage),source:'MEXC Contract funding history',fetchedAt:new Date().toISOString()}); }
+    if (kind === 'futures-klines') { const d=data?.data||data; const times=d?.time, opens=d?.open, highs=d?.high, lows=d?.low, closes=d?.close, vols=d?.vol; if(![times,opens,highs,lows,closes,vols].every(Array.isArray)||![opens,highs,lows,closes,vols].every(x=>x.length===times.length)||times.length>2000) return send(res,502,{error:'Unexpected or oversized MEXC contract kline response.'}); const candles=times.map((t,i)=>({time:Number(t)*1000,open:Number(opens[i]),high:Number(highs[i]),low:Number(lows[i]),close:Number(closes[i]),volume:Number(vols[i]),closeTime:Number(t)*1000+({Min1:60000,Min5:300000,Min15:900000,Min30:1800000,Min60:3600000,Hour4:14400000,Hour8:28800000,Day1:86400000,Week1:604800000,Month1:2592000000}[({ '1m':'Min1','5m':'Min5','15m':'Min15','30m':'Min30','60m':'Min60','4h':'Hour4','8h':'Hour8','1d':'Day1','1w':'Week1','1M':'Month1'})[params.get('interval')||'15m']]-1)})); return send(res,200,{symbol:params.get('symbol'),interval:params.get('interval'),candles,source:'MEXC Contract API /api/v1/contract/kline',fetchedAt:new Date().toISOString()}); }
     if (kind === 'markets') {
       if (!Array.isArray(data)) return send(res, 502, { error: 'Unexpected MEXC ticker response.' });
       const markets = data.filter((row) => row && typeof row.symbol === 'string' && /^[A-Z0-9]+USDT$/.test(row.symbol) && Number.isFinite(Number(row.lastPrice)) && Number.isFinite(Number(row.quoteVolume)))
         .map((row) => ({ symbol: row.symbol, priceChangePercent: Number(row.priceChangePercent) * 100, lastPrice: Number(row.lastPrice), quoteVolume: Number(row.quoteVolume) }))
         .filter((row) => row.quoteVolume > 0 && Number.isFinite(row.priceChangePercent))
-        .sort((a, b) => b.quoteVolume - a.quoteVolume).slice(0, 50);
+        .sort((a, b) => b.quoteVolume - a.quoteVolume).slice(0, 100);
       return send(res, 200, { markets, source: 'MEXC Spot API /api/v3/ticker/24hr', fetchedAt: new Date().toISOString() });
     }
     if (!Array.isArray(data)) return send(res, 502, { error: 'Unexpected MEXC kline response.' });

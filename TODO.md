@@ -18,6 +18,11 @@
   - Candle lengkap saja; warm-up, OHLC, alignment, serta gap divalidasi untuk kedua timeframe. Tampilkan progres saat mengambil halaman data.
   - Sinyal memakai close candle dan eksekusi hipotetis pada open candle berikutnya. Fee dan slippage eksplisit per sisi, posisi long tanpa leverage; tidak ada order nyata.
   - Hasil mencakup return bersih, max drawdown, trade round-trip, kurva ekuitas, tanggal, jumlah candle, timeframe, sumber/timestamp, buy-and-hold pada periode dan biaya sama, serta catatan survivorship bias.
+- [ ] Penyesuaian awal histori dan batas API MEXC
+  - Halaman kosong di prefix awal rentang tidak menghentikan pencarian jika masih ada candle di rentang yang diminta; bila seluruh rentang kosong, berikan pesan tanpa data yang jelas.
+  - Awal periode aktual disejajarkan ke timeframe sinyal setelah warm-up strategi tersedia pada timeframe sinyal dan konfirmasi; tampilkan periode diminta dan aktual, serta jangan menyebut periode yang lebih pendek sebagai lima tahun penuh.
+  - Gap setelah candle pertama, OHLC/alignment invalid, warm-up tidak cukup, atau histori yang tidak mencapai candle lengkap terakhir tetap menolak run. Jangan menginterpolasi atau menutupi data hilang.
+  - Batas 500 candle per halaman, maksimum data dan jumlah request, timeout, serta jadwal request dipatuhi. HTTP 429/418 menghentikan run, menghormati `Retry-After`, dan tidak memicu retry cepat.
 - [ ] Bahasa antarmuka
   - Ganti microcopy yang bertele-tele atau terdengar seperti tutorial pemula dengan label dan status ringkas bergaya meja riset; pertahankan instruksi yang perlu, status error, dan batasan metodologi penting.
 - [ ] README mesin

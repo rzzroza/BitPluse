@@ -6,9 +6,14 @@
   const STORAGE_KEY = 'bitpulse.research.v1';
   const TF_MS = { '1m': 60_000, '5m': 300_000, '15m': 900_000, '30m': 1_800_000, '60m': 3_600_000, '4h': 14_400_000, '1d': 86_400_000 };
   const TF_LABEL = { '60m': '1h' };
+  const History = window.BitPulseHistory;
   const PAGE_SIZE = 500;
   const MAX_HISTORY_CANDLES = 200_000;
-  const REQUEST_GAP_MS = 50;
+  const MAX_CANDLE_REQUESTS_PER_RANGE = 500;
+  const MAX_CANDLE_REQUESTS_PER_RUN = 500;
+  const REQUEST_GAP_MS = 100;
+  const DEFAULT_RETRY_AFTER_MS = 60_000;
+  const MAX_RETRY_AFTER_MS = 3 * 24 * 60 * 60 * 1000;
   const inputIds = ['capital-input', 'lookback-years', 'fee-input', 'slippage-input'];
   const els = {
     stamp: $('#as-of'), body: $('#universe-body'), refresh: $('#refresh-button'), note: $('#refresh-note'), count: $('#pair-count'),
@@ -24,6 +29,9 @@
   let toastTimer;
   let signalRequestId = 0;
   let nextApiRequestAt = 0;
+  let apiRequestQueue = Promise.resolve();
+  let apiBlockedUntil = 0;
+  let apiBlockedStatus = 429;
   const candleCache = new Map();
   const saved = readSaved();
 
@@ -42,6 +50,33 @@
   function formatVolume(value) { return new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(value); }
   function labelTF(tf) { return TF_LABEL[tf] || tf; }
   function sleep(ms) { return new Promise((resolve) => window.setTimeout(resolve, ms)); }
+  function retryAfterMs(value) {
+    if (value == null || !String(value).trim()) return DEFAULT_RETRY_AFTER_MS;
+    const text = String(value).trim(); const seconds = Number(text);
+    if (Number.isFinite(seconds) && seconds >= 0) return Math.min(MAX_RETRY_AFTER_MS, Math.max(1000, Math.ceil(seconds * 1000)));
+    const timestamp = Date.parse(text);
+    if (Number.isFinite(timestamp)) return Math.min(MAX_RETRY_AFTER_MS, Math.max(1000, timestamp - Date.now()));
+    return DEFAULT_RETRY_AFTER_MS;
+  }
+  function rateLimitError(status = apiBlockedStatus, retryAfter = null, cooldownUntil = apiBlockedUntil) {
+    const error = new Error('MEXC rate limit cooldown is active.');
+    error.status = status; error.retryAfter = retryAfter; error.cooldownUntil = cooldownUntil;
+    return error;
+  }
+  async function scheduleApiRequest(request) {
+    const previous = apiRequestQueue; let release;
+    apiRequestQueue = new Promise((resolve) => { release = resolve; });
+    await previous;
+    try {
+      if (apiBlockedUntil > Date.now()) throw rateLimitError();
+      if (apiBlockedUntil) apiBlockedUntil = 0;
+      const delay = Math.max(0, nextApiRequestAt - Date.now());
+      if (delay) await sleep(delay);
+      if (apiBlockedUntil > Date.now()) throw rateLimitError();
+      nextApiRequestAt = Date.now() + REQUEST_GAP_MS;
+      return await request();
+    } finally { release(); }
+  }
 
   function setMarketState(state, message) { els.body.setAttribute('aria-busy', state === 'loading' ? 'true' : 'false'); els.note.textContent = message; }
   function showTableMessage(title, detail = '') {
@@ -54,7 +89,13 @@
 
   function apiFailureMessage(error) {
     if (error.status === 500) return 'Endpoint data tidak aktif pada hosting ini (HTTP 500). Deployment harus menjalankan fungsi server-side /api/mexc.';
-    if (error.status === 429) return 'Batas request MEXC tercapai. Akuisisi dihentikan; tunggu sesuai Retry-After sebelum mengulang.';
+    if (error.status === 418 || error.status === 429) {
+      const until = Number(error.cooldownUntil || apiBlockedUntil) || Date.now();
+      const seconds = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+      const wait = seconds >= 60 ? `sekitar ${Math.ceil(seconds / 60)} menit` : `${seconds} detik`;
+      const reason = error.status === 418 ? 'MEXC menahan sementara IP ini' : 'Batas request MEXC tercapai';
+      return `${reason} (HTTP ${error.status}). Semua request dihentikan; coba lagi setelah ${new Date(until).toLocaleTimeString('id-ID')} (${wait}).`;
+    }
     return error.message || 'Permintaan data MEXC gagal.';
   }
 
@@ -85,31 +126,29 @@
   }
 
   async function fetchJSON(url) {
-    const response = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
-    const raw = await response.text();
-    let data = {};
-    try { data = raw ? JSON.parse(raw) : {}; } catch { /* Non-JSON hosting error. */ }
-    if (!response.ok) {
-      const error = new Error(data.error || (response.status === 500 ? 'API endpoint returned HTTP 500.' : `HTTP ${response.status}`));
-      error.status = response.status;
-      error.retryAfter = response.headers.get('Retry-After');
-      throw error;
-    }
-    return data;
+    return scheduleApiRequest(async () => {
+      const response = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+      const raw = await response.text();
+      let data = {};
+      try { data = raw ? JSON.parse(raw) : {}; } catch { /* Non-JSON hosting error. */ }
+      if (!response.ok) {
+        if (response.status === 418 || response.status === 429) {
+          const retryAfter = response.headers.get('Retry-After');
+          apiBlockedUntil = Date.now() + retryAfterMs(retryAfter);
+          apiBlockedStatus = response.status;
+          throw rateLimitError(response.status, retryAfter, apiBlockedUntil);
+        }
+        const error = new Error(data.error || (response.status === 500 ? 'API endpoint returned HTTP 500.' : `HTTP ${response.status}`));
+        error.status = response.status;
+        error.retryAfter = response.headers.get('Retry-After');
+        throw error;
+      }
+      return data;
+    });
   }
 
   async function fetchPagedJSON(url) {
-    for (let attempt = 0; ; attempt += 1) {
-      const delay = Math.max(0, nextApiRequestAt - Date.now());
-      nextApiRequestAt = Math.max(Date.now(), nextApiRequestAt) + REQUEST_GAP_MS;
-      if (delay) await sleep(delay);
-      try { return await fetchJSON(url); }
-      catch (error) {
-        if (error.status !== 429 || attempt >= 2) throw error;
-        const retrySeconds = Number(error.retryAfter);
-        await sleep(Number.isFinite(retrySeconds) && retrySeconds > 0 ? retrySeconds * 1000 : 10_000);
-      }
-    }
+    return fetchJSON(url);
   }
 
   async function loadMarkets() {
@@ -208,7 +247,7 @@
     const estimate = estimatedWindow(years, signalTF, confirmTF, currentWarmup());
     if (els.periodNote) {
       if (estimate.totalBars > MAX_HISTORY_CANDLES) els.periodNote.textContent = `${labelTF(signalTF)} + ${labelTF(confirmTF)} pada ${years} tahun memerlukan sekitar ${new Intl.NumberFormat('id-ID').format(estimate.totalBars)} candle. Batas run ${new Intl.NumberFormat('id-ID').format(MAX_HISTORY_CANDLES)}; pilih periode lebih pendek atau timeframe lebih tinggi.`;
-      else els.periodNote.textContent = `Perkiraan ${new Intl.NumberFormat('id-ID').format(estimate.totalBars)} candle · ±${estimate.pages} halaman MEXC. Cakupan aktual bergantung pair dan timeframe.`;
+      else els.periodNote.textContent = `Perkiraan ${new Intl.NumberFormat('id-ID').format(estimate.totalBars)} candle · ±${estimate.pages} halaman MEXC. Awal menyesuaikan histori tersedia; gap internal atau data akhir yang tidak lengkap tetap ditolak.`;
     }
     els.run.disabled = backtestBusy || !isValid();
   }
@@ -259,37 +298,24 @@
     const backtestStart = calendarStart(endOpen, years, duration);
     return { backtestStart, endOpen, signalStart: backtestStart - (warmup + 2) * duration, endTime: endOpen + duration - 1 };
   }
-  function expectedLastOpen(endTime, duration) { return Math.floor((endTime + 1) / duration) * duration - duration; }
-
-  async function loadCandleRange(symbol, interval, startTime, endTime, onProgress) {
-    const duration = TF_MS[interval]; const firstOpen = Math.floor(startTime / duration) * duration;
-    const lastOpen = expectedLastOpen(endTime, duration);
-    const cacheKey = `${symbol}:${interval}:${firstOpen}:${lastOpen}`;
-    if (candleCache.has(cacheKey)) return candleCache.get(cacheKey);
-    const promise = (async () => {
-      const candles = []; let cursor = firstOpen; let requests = 0; let fetchedAt = null;
-      while (cursor <= lastOpen) {
-        const pageEnd = Math.min(endTime, cursor + PAGE_SIZE * duration - 1);
-        const url = `/api/mexc?kind=klines&symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&limit=${PAGE_SIZE}&startTime=${cursor}&endTime=${pageEnd}`;
-        const data = await fetchPagedJSON(url); fetchedAt = data.fetchedAt || fetchedAt; requests += 1;
-        if (!Array.isArray(data.candles) || !data.candles.length) break;
-        const page = data.candles.filter((c) => c.time >= cursor && c.time <= pageEnd && c.closeTime < Date.now() && c.time + duration <= Date.now()).sort((a, b) => a.time - b.time);
-        if (!page.length) break;
-        const last = page.at(-1);
-        for (const candle of page) if (!candles.length || candle.time > candles.at(-1).time) candles.push(candle);
-        const next = last.time + duration;
-        if (next <= cursor) throw new Error(`Cursor pagination ${labelTF(interval)} tidak bergerak maju.`);
-        cursor = next;
-        onProgress?.(requests);
+  async function loadCandleRange(symbol, interval, startTime, endTime, onProgress, requestBudget) {
+    return History.loadCandleRange({
+      symbol,
+      interval,
+      startTime,
+      endTime,
+      duration: TF_MS[interval],
+      pageSize: PAGE_SIZE,
+      maxCandles: MAX_HISTORY_CANDLES,
+      maxRequests: MAX_CANDLE_REQUESTS_PER_RANGE,
+      requestBudget,
+      cache: candleCache,
+      onProgress,
+      requestPage: (cursor, rangeEnd, limit) => {
+        const url = `/api/mexc?kind=klines&symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&limit=${limit}&startTime=${cursor}&endTime=${rangeEnd}`;
+        return fetchPagedJSON(url);
       }
-      if (!candles.length) throw new Error(`MEXC tidak mengembalikan candle ${labelTF(interval)} pada awal rentang yang diminta (${new Date(firstOpen).toLocaleDateString('id-ID')}). Pilih periode lebih pendek atau timeframe dengan histori lebih dalam.`);
-      if (candles[0].time > firstOpen || candles.at(-1).time < lastOpen) {
-        throw new Error(`Coverage ${labelTF(interval)} tidak lengkap. Data yang diterima ${new Date(candles[0].time).toLocaleDateString('id-ID')}–${new Date(candles.at(-1).time).toLocaleDateString('id-ID')}; rentang yang diminta berakhir ${new Date(lastOpen).toLocaleDateString('id-ID')}.`);
-      }
-      return { candles, source: `MEXC Spot API /api/v3/klines interval=${interval}`, fetchedAt, interval, requests };
-    })();
-    candleCache.set(cacheKey, promise);
-    try { return await promise; } catch (error) { candleCache.delete(cacheKey); throw error; }
+    });
   }
 
   function assertValidCandles(candles, interval, label) {
@@ -357,11 +383,12 @@
     const points = pointsData.map((p, i) => `${(pad + i / Math.max(1, pointsData.length - 1) * (width - 2 * pad)).toFixed(1)},${(height - pad - (p.value - low) / span * (height - 2 * pad)).toFixed(1)}`).join(' ');
     return `<svg class="equity-chart" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="equity-title equity-description" preserveAspectRatio="none"><title id="equity-title">Kurva ekuitas ${escapeHTML(symbol)}</title><desc id="equity-description">Nilai bergerak dari ${formatUSDT(equity[0].value)} USDT menjadi ${formatUSDT(equity.at(-1).value)} USDT selama periode pengujian.</desc><line x1="${pad}" y1="${height - pad}" x2="${width - pad}" y2="${height - pad}" /><polyline points="${points}" /></svg>`;
   }
-  function renderBacktest(result, sources, signalCandles, windowStart, parameters, signalTF, confirmTF) {
+  function renderBacktest(result, sources, signalCandles, windowStart, parameters, signalTF, confirmTF, requestedStart) {
     const tested = signalCandles.slice(windowStart); const firstDate = new Date(tested[0].time).toLocaleString('id-ID'); const lastDate = new Date(tested.at(-1).time).toLocaleString('id-ID');
+    const requestedDate = new Date(requestedStart).toLocaleString('id-ID'); const adjusted = tested[0].time > requestedStart;
     const rClass = result.returnPct >= 0 ? 'positive' : 'negative'; const bClass = result.buyHoldPct >= 0 ? 'positive' : 'negative';
-    els.period.textContent = `${firstDate} — ${lastDate} · ${tested.length.toLocaleString('id-ID')} candle ${labelTF(signalTF)} / konfirmasi ${labelTF(confirmTF)}`;
-    els.results.innerHTML = `<div class="metric-grid"><div><span>RETURN BERSIH</span><b class="${rClass}">${result.returnPct >= 0 ? '+' : ''}${result.returnPct.toFixed(2)}%</b><small>${formatUSDT(result.final)} USDT akhir</small></div><div><span>MAX DRAWDOWN</span><b class="negative">-${result.maxDrawdownPct.toFixed(2)}%</b><small>peak-to-trough</small></div><div><span>TRADE SELESAI</span><b>${result.trades}</b><small>round-trip</small></div><div><span>BUY &amp; HOLD</span><b class="${bClass}">${result.buyHoldPct >= 0 ? '+' : ''}${result.buyHoldPct.toFixed(2)}%</b><small>periode dan biaya sama</small></div></div><div class="chart-wrap">${makeEquityChart(result.equity, els.pair.value)}</div><p class="chart-text">Ekuitas: ${formatUSDT(parameters.capital)} → ${formatUSDT(result.final)} USDT. ${result.equity.length.toLocaleString('id-ID')} observasi; grafik diringkas untuk tampilan.</p><p class="result-source">Sumber: ${escapeHTML(sources.signal.source)} (${labelTF(signalTF)}) dan ${escapeHTML(sources.confirm.source)} (${labelTF(confirmTF)}); diambil ${new Date(sources.signal.fetchedAt).toLocaleString('id-ID')}. Candle lengkap, ${firstDate}–${lastDate}. Sinyal pada close diuji pada open candle berikutnya. Fee ${parameters.fee}% dan slippage ${parameters.slippage}% per sisi. Buy &amp; hold memakai rentang dan biaya sama. Universe top-50 terkini menimbulkan survivorship bias.</p>`;
+    els.period.textContent = `${firstDate} — ${lastDate} · ${tested.length.toLocaleString('id-ID')} candle ${labelTF(signalTF)} / konfirmasi ${labelTF(confirmTF)}${adjusted ? ' · awal disesuaikan' : ''}`;
+    els.results.innerHTML = `<div class="metric-grid"><div><span>RETURN BERSIH</span><b class="${rClass}">${result.returnPct >= 0 ? '+' : ''}${result.returnPct.toFixed(2)}%</b><small>${formatUSDT(result.final)} USDT akhir</small></div><div><span>MAX DRAWDOWN</span><b class="negative">-${result.maxDrawdownPct.toFixed(2)}%</b><small>peak-to-trough</small></div><div><span>TRADE SELESAI</span><b>${result.trades}</b><small>round-trip</small></div><div><span>BUY &amp; HOLD</span><b class="${bClass}">${result.buyHoldPct >= 0 ? '+' : ''}${result.buyHoldPct.toFixed(2)}%</b><small>periode dan biaya sama</small></div></div><div class="chart-wrap">${makeEquityChart(result.equity, els.pair.value)}</div><p class="chart-text">Ekuitas: ${formatUSDT(parameters.capital)} → ${formatUSDT(result.final)} USDT. ${result.equity.length.toLocaleString('id-ID')} observasi; grafik diringkas untuk tampilan.</p><p class="chart-text">Periode diminta: ${parameters.years} tahun sejak ${escapeHTML(requestedDate)}. Periode aktual: ${escapeHTML(firstDate)}–${escapeHTML(lastDate)}.${adjusted ? ` Awal digeser ke ${escapeHTML(firstDate)} karena data/warm-up sebelumnya tidak tersedia.` : ''}</p><p class="result-source">Sumber: ${escapeHTML(sources.signal.source)} (${labelTF(signalTF)}) dan ${escapeHTML(sources.confirm.source)} (${labelTF(confirmTF)}); diambil ${new Date(sources.signal.fetchedAt).toLocaleString('id-ID')}. Candle lengkap, ${firstDate}–${lastDate}. Sinyal pada close diuji pada open candle berikutnya. Fee ${parameters.fee}% dan slippage ${parameters.slippage}% per sisi. Buy &amp; hold memakai rentang dan biaya sama. Universe top-50 terkini menimbulkan survivorship bias.</p>`;
   }
   function showBacktestError(message) { els.results.innerHTML = `<div class="result-error" role="alert">Backtest tidak tersedia: ${escapeHTML(message)}</div>`; els.period.textContent = 'RUN DITOLAK'; els.signal.textContent = 'Run dihentikan karena API, coverage, atau validasi candle.'; }
 
@@ -374,23 +401,24 @@
       const signalBounds = periodBounds(parameters.years, signalTF, warmup);
       const confirmBounds = periodBounds(parameters.years, confirmTF, warmup);
       let completedPages = 0;
-      const totalPages = estimatedWindow(parameters.years, signalTF, confirmTF, warmup).pages;
-      const onPage = () => { completedPages += 1; els.run.textContent = `Mengambil data ${Math.min(completedPages, totalPages)} / ${totalPages}`; };
+      const requestBudget = { count: 0, limit: MAX_CANDLE_REQUESTS_PER_RUN };
+      const onPage = () => { completedPages += 1; els.run.textContent = `Mengambil data · ${completedPages} request`; };
       const [signalData, confirmData] = await Promise.all([
-        loadCandleRange(els.pair.value, signalTF, signalBounds.signalStart, signalBounds.endTime, onPage),
-        loadCandleRange(els.pair.value, confirmTF, confirmBounds.signalStart, signalBounds.endTime, onPage)
+        loadCandleRange(els.pair.value, signalTF, signalBounds.signalStart, signalBounds.endTime, onPage, requestBudget),
+        loadCandleRange(els.pair.value, confirmTF, confirmBounds.signalStart, signalBounds.endTime, onPage, requestBudget)
       ]);
       const signalCandles = signalData.candles; const confirmCandles = confirmData.candles;
       assertValidCandles(signalCandles, signalTF, labelTF(signalTF));
       if (signalTF !== confirmTF) assertValidCandles(confirmCandles, confirmTF, `konfirmasi ${labelTF(confirmTF)}`);
-      let low = 0; let high = signalCandles.length;
-      while (low < high) { const mid = (low + high) >> 1; if (signalCandles[mid].time < signalBounds.backtestStart) low = mid + 1; else high = mid; }
-      const windowStart = low;
-      if (windowStart >= signalCandles.length - 1) throw new Error(`Tidak ada rentang ${labelTF(signalTF)} yang dapat diuji.`);
-      if (signalCandles[windowStart].time > signalBounds.backtestStart) throw new Error(`Coverage ${labelTF(signalTF)} mulai ${new Date(signalCandles[windowStart].time).toLocaleDateString('id-ID')}, setelah awal periode yang diminta ${new Date(signalBounds.backtestStart).toLocaleDateString('id-ID')}.`);
+      const windowStart = History.findBacktestStartIndex(signalCandles, confirmCandles, signalBounds.backtestStart, TF_MS[signalTF], TF_MS[confirmTF], warmup);
+      if (windowStart >= signalCandles.length - 1) throw new Error(`Histori MEXC yang tersedia belum menyediakan warm-up ${warmup} bar pada timeframe sinyal dan konfirmasi, serta minimal dua candle yang dapat diuji.`);
       const result = runBacktest(signalCandles, confirmCandles, windowStart, els.strategy.value, config, parameters, signalTF, confirmTF);
-      renderBacktest(result, { signal: signalData, confirm: confirmData }, signalCandles, windowStart, parameters, signalTF, confirmTF);
-      els.signal.textContent = `${els.pair.value}: run ${parameters.years} tahun selesai pada ${labelTF(signalTF)} / ${labelTF(confirmTF)}. Data ${signalData.requests + confirmData.requests} halaman; riset historis.`;
+      renderBacktest(result, { signal: signalData, confirm: confirmData }, signalCandles, windowStart, parameters, signalTF, confirmTF, signalBounds.backtestStart);
+      const actualFirst = new Date(signalCandles[windowStart].time).toLocaleString('id-ID');
+      const actualLast = new Date(signalCandles.at(-1).time).toLocaleString('id-ID');
+      const adjusted = signalCandles[windowStart].time > signalBounds.backtestStart;
+      const pagesUsed = signalData.requests + (signalTF === confirmTF ? 0 : confirmData.requests);
+      els.signal.textContent = `${els.pair.value}: backtest selesai. Periode diminta ${parameters.years} tahun; data aktual ${actualFirst}–${actualLast}${adjusted ? ' (awal disesuaikan ke histori tersedia)' : ''}. ${pagesUsed} halaman data; riset historis.`;
     } catch (error) { const message = apiFailureMessage(error); showBacktestError(message); announce(message); }
     finally { backtestBusy = false; els.run.innerHTML = 'Jalankan backtest <span aria-hidden="true">↗</span>'; updateReady(); }
   }

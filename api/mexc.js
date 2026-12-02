@@ -1,9 +1,19 @@
 'use strict';
 
 const BASE = 'https://api.mexc.com';
-const TIMEOUT_MS = 12000;
+const TIMEOUT_MS = 8_000;
 const MAX_RANGE_MS = 6 * 366 * 24 * 60 * 60 * 1000;
+const DEFAULT_RETRY_AFTER_SECONDS = 60;
+const MAX_RETRY_AFTER_SECONDS = 3 * 24 * 60 * 60;
+const UPSTREAM_REQUEST_GAP_MS = 100;
+const MAX_QUEUE_WAIT_MS = 1_000;
 const INTERVALS = new Set(['1m', '5m', '15m', '30m', '60m', '4h', '1d']);
+
+// Best-effort pacing within one warm serverless instance; no shared database is required.
+let nextUpstreamAt = 0;
+let upstreamQueue = Promise.resolve();
+let upstreamCooldownUntil = 0;
+let upstreamCooldownStatus = 429;
 
 function send(res, status, body, headers = {}) {
   res.statusCode = status;
@@ -21,6 +31,53 @@ function parseTimestamp(value) {
   if (typeof value !== 'string' || !/^\d{1,16}$/.test(value)) return null;
   const timestamp = Number(value);
   return Number.isSafeInteger(timestamp) && timestamp > 0 ? timestamp : null;
+}
+
+function retryAfterSeconds(value) {
+  if (value == null || !String(value).trim()) return DEFAULT_RETRY_AFTER_SECONDS;
+  const text = String(value).trim();
+  const seconds = Number(text);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(MAX_RETRY_AFTER_SECONDS, Math.max(1, Math.ceil(seconds)));
+  const timestamp = Date.parse(text);
+  if (Number.isFinite(timestamp)) return Math.min(MAX_RETRY_AFTER_SECONDS, Math.max(1, Math.ceil((timestamp - Date.now()) / 1000)));
+  return DEFAULT_RETRY_AFTER_SECONDS;
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function withUpstreamSlot(task) {
+  const previous = upstreamQueue;
+  let release;
+  upstreamQueue = new Promise((resolve) => { release = resolve; });
+  let timeout;
+  const acquired = await Promise.race([
+    previous.then(() => true),
+    new Promise((resolve) => { timeout = setTimeout(() => resolve(false), MAX_QUEUE_WAIT_MS); })
+  ]);
+  clearTimeout(timeout);
+  if (!acquired) {
+    previous.then(release);
+    return { busy: true, retryAfter: '1' };
+  }
+  try {
+    const remainingCooldown = upstreamCooldownUntil - Date.now();
+    if (remainingCooldown > 0) {
+      return {
+        blocked: true,
+        status: upstreamCooldownStatus,
+        retryAfter: String(Math.max(1, Math.ceil(remainingCooldown / 1000)))
+      };
+    }
+    upstreamCooldownUntil = 0;
+    const delay = Math.max(0, nextUpstreamAt - Date.now());
+    if (delay) await sleep(delay);
+    nextUpstreamAt = Date.now() + UPSTREAM_REQUEST_GAP_MS;
+    return { blocked: false, value: await task() };
+  } finally {
+    release();
+  }
 }
 
 async function handler(req, res) {
@@ -65,15 +122,39 @@ async function handler(req, res) {
     return send(res, 400, { error: 'Unsupported operation. Use kind=markets or kind=klines.' });
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const response = await fetch(`${BASE}${upstream}`, { method: 'GET', signal: controller.signal, headers: { Accept: 'application/json' } });
-    const text = await response.text();
+    const scheduled = await withUpstreamSlot(async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+      try {
+        const response = await fetch(`${BASE}${upstream}`, { method: 'GET', signal: controller.signal, headers: { Accept: 'application/json' } });
+        const text = await response.text();
+        if (response.status === 418 || response.status === 429) {
+          const retryAfter = retryAfterSeconds(response.headers.get('retry-after'));
+          upstreamCooldownUntil = Date.now() + retryAfter * 1000;
+          upstreamCooldownStatus = response.status;
+          return { response, text, retryAfter: String(retryAfter) };
+        }
+        return { response, text, retryAfter: null };
+      } finally {
+        clearTimeout(timer);
+      }
+    });
+
+    if (scheduled.blocked) {
+      return send(res, scheduled.status, { error: 'MEXC rate-limit cooldown is active; upstream request was not sent.' }, { 'Retry-After': scheduled.retryAfter });
+    }
+    if (scheduled.busy) {
+      return send(res, 503, { error: 'MEXC proxy is busy; no upstream request was sent. Retry after Retry-After.' }, { 'Retry-After': scheduled.retryAfter });
+    }
+
+    const { response, text, retryAfter } = scheduled.value;
     if (!response.ok) {
-      if (response.status === 429) {
-        const retryAfter = response.headers.get('retry-after');
-        return send(res, 429, { error: 'MEXC rate limit reached. Pause requests, then retry.' }, retryAfter ? { 'Retry-After': retryAfter } : {});
+      if (response.status === 418 || response.status === 429) {
+        const error = response.status === 418
+          ? 'MEXC temporarily blocked this IP. Stop requests and wait for Retry-After.'
+          : 'MEXC rate limit reached. Stop requests and wait for Retry-After.';
+        return send(res, response.status, { error }, { 'Retry-After': retryAfter });
       }
       return send(res, 502, { error: `MEXC public API returned HTTP ${response.status}.` });
     }
@@ -92,9 +173,7 @@ async function handler(req, res) {
     return send(res, 200, { symbol: params.get('symbol'), interval: params.get('interval') || '1d', candles, source: `MEXC Spot API /api/v3/klines interval=${params.get('interval') || '1d'}`, fetchedAt: new Date().toISOString() });
   } catch (error) {
     const timedOut = error && error.name === 'AbortError';
-    return send(res, timedOut ? 504 : 502, { error: timedOut ? 'MEXC request timed out after 12 seconds.' : 'Unable to reach MEXC public API.' });
-  } finally {
-    clearTimeout(timer);
+    return send(res, timedOut ? 504 : 502, { error: timedOut ? 'MEXC request timed out after 8 seconds.' : 'Unable to reach MEXC public API.' });
   }
 }
 

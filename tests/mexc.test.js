@@ -1,0 +1,125 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const modulePath = require.resolve('../api/mexc.js');
+function freshHandler() {
+  delete require.cache[modulePath];
+  return require(modulePath);
+}
+
+function makeResponse(status, body, headers = {}) {
+  return {
+    status,
+    ok: status >= 200 && status < 300,
+    headers: { get: (name) => headers[name.toLowerCase()] ?? null },
+    text: async () => body
+  };
+}
+
+function makeSink() {
+  return {
+    headers: {},
+    setHeader(name, value) { this.headers[name.toLowerCase()] = value; },
+    end(body) { this.body = body; }
+  };
+}
+
+async function call(handler, url, method = 'GET') {
+  const res = makeSink();
+  await handler({ method, url }, res);
+  return { status: res.statusCode, headers: res.headers, body: JSON.parse(res.body) };
+}
+
+const validKlineUrl = '/api/mexc?kind=klines&symbol=BTCUSDT&interval=15m&limit=2&startTime=1700000000000&endTime=1700005400000';
+
+test('menolak limit di atas 500 dan pasangan waktu yang tidak lengkap tanpa memanggil upstream', async () => {
+  const handler = freshHandler();
+  const originalFetch = global.fetch;
+  let calls = 0;
+  global.fetch = async () => { calls += 1; return makeResponse(200, '[]'); };
+  try {
+    const tooMany = await call(handler, validKlineUrl.replace('limit=2', 'limit=501'));
+    const oneBound = await call(handler, '/api/mexc?kind=klines&symbol=BTCUSDT&interval=15m&startTime=1700000000000');
+    assert.equal(tooMany.status, 400);
+    assert.equal(oneBound.status, 400);
+    assert.equal(calls, 0);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('serializes upstream requests within a warm function instance', async () => {
+  const handler = freshHandler();
+  const originalFetch = global.fetch;
+  let active = 0;
+  let maxActive = 0;
+  global.fetch = async () => {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    active -= 1;
+    return makeResponse(200, '[]');
+  };
+  try {
+    const [first, second] = await Promise.all([
+      call(handler, '/api/mexc?kind=markets'),
+      call(handler, validKlineUrl)
+    ]);
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    assert.equal(maxActive, 1);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('meneruskan HTTP 418/429 dan Retry-After tanpa melakukan retry cepat', async () => {
+  const handler = freshHandler();
+  const originalFetch = global.fetch;
+  let calls = 0;
+  global.fetch = async () => {
+    calls += 1;
+    return makeResponse(429, '{"code":429}', { 'retry-after': '5' });
+  };
+  try {
+    const limited = await call(handler, validKlineUrl);
+    const blocked = await call(handler, '/api/mexc?kind=markets');
+    assert.equal(limited.status, 429);
+    assert.equal(limited.headers['retry-after'], '5');
+    assert.match(limited.body.error, /Stop requests/i);
+    assert.equal(blocked.status, 429);
+    assert.equal(blocked.headers['retry-after'], '5');
+    assert.equal(calls, 1);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('meneruskan HTTP 418 dengan Retry-After sebagai penghentian sementara', async () => {
+  const handler = freshHandler();
+  const originalFetch = global.fetch;
+  global.fetch = async () => makeResponse(418, '{}', { 'retry-after': '7' });
+  try {
+    const result = await call(handler, validKlineUrl);
+    assert.equal(result.status, 418);
+    assert.equal(result.headers['retry-after'], '7');
+    assert.match(result.body.error, /blocked this IP/i);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('mengembalikan gateway timeout saat upstream mengirim AbortError', async () => {
+  const handler = freshHandler();
+  const originalFetch = global.fetch;
+  global.fetch = async () => { throw Object.assign(new Error('aborted'), { name: 'AbortError' }); };
+  try {
+    const result = await call(handler, validKlineUrl);
+    assert.equal(result.status, 504);
+    assert.match(result.body.error, /8 seconds/i);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});

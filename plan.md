@@ -1,0 +1,36 @@
+# Rencana BitPulse — MEXC Multi-Timeframe Research Desk
+
+## Ringkasan keputusan
+
+BitPulse adalah meja riset satu halaman untuk scanner Spot MEXC dan backtest candle historis multi-timeframe. Strategi tidak dipilih saat halaman dibuka. Default timeframe adalah sinyal 15m dan konfirmasi 4h; keduanya dapat diubah di UI, dengan konfirmasi sama atau lebih tinggi daripada timeframe sinyal. Tidak ada database, credential exchange, koneksi akun, atau order.
+
+## Keputusan produk dan data
+
+- Scanner menampilkan maksimal 50 pasangan USDT berdasarkan `quoteVolume` ticker Spot 24 jam. Daftar tersebut adalah snapshot universe saat ini, bukan keanggotaan historis.
+- Pilihan timeframe API Spot: 1m, 5m, 15m, 30m, 60m (ditampilkan 1h), 4h, dan 1d. MEXC membatasi satu respons klines menjadi 500 candle; rentang panjang diambil melalui halaman berurutan dengan `startTime` dan `endTime` dalam milidetik.
+- Rentang uji dapat dipilih hingga 5 tahun. Jumlah candle dihitung dari durasi kalender dan timeframe, termasuk warm-up indikator. Batas pemrosesan per run mencegah pengambilan jutaan candle pada timeframe rendah. Kelayakan opsi ditentukan oleh jumlah candle, lalu cakupan aktual diverifikasi terhadap data MEXC.
+- Data MEXC tidak tersedia dengan kedalaman yang sama pada semua pair/timeframe. Bila periode lima tahun tidak memiliki histori lengkap, UI harus menolak run dengan tanggal dan timeframe yang diminta serta memberi tahu pengguna; jangan memperpendek rentang atau mengisi candle secara sintetis.
+- EMA/SMA entry cross pada timeframe sinyal hanya berlaku ketika fast MA lebih besar dari slow MA pada candle konfirmasi terbaru yang telah ditutup pada waktu sinyal. RSI entry cross naik dari oversold hanya berlaku jika RSI timeframe konfirmasi di atas 50. Exit dieksekusi pada cross exit timeframe sinyal tanpa menunggu konfirmasi bullish.
+- Sinyal dari close diisi secara hipotetis pada open candle sinyal berikutnya. Long-only, tanpa leverage/short; fee/slippage pengguna diterapkan pada dua sisi, posisi terbuka dilikuidasi pada akhir jendela.
+- Hasil mencakup return bersih, drawdown, trade selesai, equity, sumber dan waktu fetch serta buy-and-hold pada rentang/biaya yang sama. Data gap/OHLC invalid menolak hasil; tidak ada candle buatan. Grafik diringkas untuk render, sedangkan metrik tetap memakai seluruh seri.
+
+## Serving dan struktur proyek
+
+- `index.html`, `styles.css`, `app.js`: UI Vanilla, pemilihan pair/timeframe/periode, indikator, sinyal, validasi, progres akuisisi candle, backtest, dan visualisasi.
+- `api/mexc.js`: Node/Vercel GET-only whitelist proxy untuk ticker publik dan klines; interval, rentang, limit, dan simbol diverifikasi sebelum memanggil `https://api.mexc.com`.
+- `dev-server.js`: static HTTP server Node port 3000 yang memanggil handler API bersama di Preview.
+- `manus-routes.json`: manifest route halaman `/`; `README.md`: instruksi operator dan batasan mesin.
+- `TODO.md`: status outcome dan syarat yang belum selesai.
+- `vercel.json`: build aset statis ke `dist/` dan pertahankan fungsi serverless `api/mexc.js`.
+
+Build statis melayani UI; endpoint MEXC harus dijalankan sebagai fungsi server-side same-origin. Publikasi statis Manus dengan `features.server:false` tidak menyediakan fungsi tersebut dan mengembalikan HTTP 500 untuk `/api/mexc`; MEXC tidak memberikan header CORS pada pemeriksaan browser, sehingga client-side direct fetch bukan fallback yang andal. Auto-publish tetap nonaktif.
+
+## Risiko dan batas
+
+Maksimum 500 candle berlaku per request, bukan keseluruhan histori; pagination dapat mengambil rentang hingga lima tahun selama jumlah candle di bawah batas per-run dan MEXC benar-benar menyediakan datanya. 5 tahun pada 15m berarti sekitar 175 ribu candle dan ratusan halaman; 5 tahun pada 4h sekitar 11 ribu candle, sedangkan 1d sekitar 1.8 ribu. Timeframe 1m/5m memiliki batas rentang lebih rendah karena jumlah data dan request jauh lebih besar. Pasangan baru atau API yang tidak menyediakan candle historis tertentu menyebabkan coverage ditolak, bukan diisi.
+
+Universe top-50 saat ini menimbulkan survivorship bias. Backtest tidak memodelkan order book, market impact, pajak, minimum notional, ataupun ketersediaan fill; bukan prediksi atau sistem transaksi. Batas paket gratis deployment dan layanan eksternal tetap berlaku.
+
+## Desain dan identitas
+
+Quant research desk editorial dengan palet ivory `#F3F1E9`, sidebar tinta gelap `#17211F`, hijau data, merah risiko, tabel sebagai fokus, tipografi sans untuk UI, serif untuk judul, serta monospace untuk angka. Bahasa antarmuka ringkas dan faktual, tanpa filler tutorial atau instruksi pemula. Responsif, keyboard-operable, status diumumkan melalui live region, dan chart punya deskripsi tekstual. Tidak ada ilustrasi dekoratif yang mengganggu analisis.

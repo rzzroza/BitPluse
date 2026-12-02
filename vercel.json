@@ -1,0 +1,9 @@
+{
+  "buildCommand": "mkdir -p dist && cp index.html app.js styles.css icon.svg manus-routes.json dist/",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/mexc.js": {
+      "maxDuration": 10
+    }
+  }
+}

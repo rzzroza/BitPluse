@@ -1,0 +1,433 @@
+(() => {
+  'use strict';
+
+  const $ = (selector) => document.querySelector(selector);
+  const byId = (id) => document.getElementById(id);
+  const STORAGE_KEY = 'bitpulse.research.v1';
+  const TF_MS = { '1m': 60_000, '5m': 300_000, '15m': 900_000, '30m': 1_800_000, '60m': 3_600_000, '4h': 14_400_000, '1d': 86_400_000 };
+  const TF_LABEL = { '60m': '1h' };
+  const PAGE_SIZE = 500;
+  const MAX_HISTORY_CANDLES = 200_000;
+  const REQUEST_GAP_MS = 50;
+  const inputIds = ['capital-input', 'lookback-years', 'fee-input', 'slippage-input'];
+  const els = {
+    stamp: $('#as-of'), body: $('#universe-body'), refresh: $('#refresh-button'), note: $('#refresh-note'), count: $('#pair-count'),
+    pair: $('#pair-select'), strategy: $('#strategy-select'), params: $('#strategy-params'), signalTF: $('#signal-tf'), confirmTF: $('#confirm-tf'),
+    lookback: $('#lookback-years'), periodNote: $('#period-note'), form: $('.research-form'), run: $('#run-button'), results: $('#results-content'),
+    period: $('#result-period'), toast: $('#toast'), signal: $('#signal-note')
+  };
+
+  let markets = [];
+  let marketFetchedAt = null;
+  let marketBusy = false;
+  let backtestBusy = false;
+  let toastTimer;
+  let signalRequestId = 0;
+  let nextApiRequestAt = 0;
+  const candleCache = new Map();
+  const saved = readSaved();
+
+  function readSaved() { try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch { return {}; } }
+  function persistInput(id, value) {
+    saved[id] = value;
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(saved)); } catch { /* Storage unavailable. */ }
+  }
+  function announce(message) {
+    els.toast.textContent = message; els.toast.hidden = false; window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => { els.toast.hidden = true; }, 5000);
+  }
+  function escapeHTML(value) { const node = document.createElement('span'); node.textContent = String(value); return node.innerHTML; }
+  function formatPrice(value) { return new Intl.NumberFormat('en-US', { maximumSignificantDigits: 8 }).format(value); }
+  function formatUSDT(value) { return new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value); }
+  function formatVolume(value) { return new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(value); }
+  function labelTF(tf) { return TF_LABEL[tf] || tf; }
+  function sleep(ms) { return new Promise((resolve) => window.setTimeout(resolve, ms)); }
+
+  function setMarketState(state, message) { els.body.setAttribute('aria-busy', state === 'loading' ? 'true' : 'false'); els.note.textContent = message; }
+  function showTableMessage(title, detail = '') {
+    const row = document.createElement('tr'); row.className = 'empty-data-row';
+    const cell = document.createElement('td'); cell.colSpan = 6;
+    const heading = document.createElement('strong'); heading.textContent = title; cell.append(heading);
+    if (detail) { const text = document.createElement('span'); text.textContent = detail; cell.append(text); }
+    row.append(cell); els.body.replaceChildren(row);
+  }
+
+  function apiFailureMessage(error) {
+    if (error.status === 500) return 'Endpoint data tidak aktif pada hosting ini (HTTP 500). Deployment harus menjalankan fungsi server-side /api/mexc.';
+    if (error.status === 429) return 'Batas request MEXC tercapai. Akuisisi dihentikan; tunggu sesuai Retry-After sebelum mengulang.';
+    return error.message || 'Permintaan data MEXC gagal.';
+  }
+
+  function renderMarkets() {
+    if (!markets.length) { showTableMessage('Data pasar tidak tersedia'); els.count.textContent = '0 PAIR'; return; }
+    const rows = markets.map((market, index) => {
+      const row = document.createElement('tr'); row.className = 'market-row';
+      const values = [String(index + 1), market.symbol.replace(/USDT$/, ' / USDT'), formatPrice(market.lastPrice), `${market.priceChangePercent >= 0 ? '+' : ''}${market.priceChangePercent.toFixed(2)}%`, `${formatVolume(market.quoteVolume)} USDT`];
+      values.forEach((value, cellIndex) => {
+        const cell = document.createElement('td'); cell.textContent = value;
+        if (cellIndex === 0) cell.className = 'rank-cell';
+        if (cellIndex >= 2) cell.classList.add('number-cell');
+        if (cellIndex === 3) cell.classList.add(market.priceChangePercent >= 0 ? 'positive' : 'negative');
+        row.append(cell);
+      });
+      const actionCell = document.createElement('td'); const button = document.createElement('button');
+      button.type = 'button'; button.className = 'select-pair'; button.textContent = els.pair.value === market.symbol ? 'Dipilih' : 'Pilih';
+      button.setAttribute('aria-label', `Pilih ${market.symbol} untuk riset`); button.addEventListener('click', () => selectPair(market.symbol));
+      actionCell.append(button); row.append(actionCell); return row;
+    });
+    els.body.replaceChildren(...rows); els.count.textContent = `${markets.length} PAIR`;
+  }
+
+  function selectPair(symbol) {
+    els.pair.value = symbol; renderMarkets(); updateReady();
+    els.signal.textContent = `${symbol} dipilih untuk pengujian ${labelTF(els.signalTF.value)} / ${labelTF(els.confirmTF.value)}.`;
+    updateSelectedSignal();
+  }
+
+  async function fetchJSON(url) {
+    const response = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+    const raw = await response.text();
+    let data = {};
+    try { data = raw ? JSON.parse(raw) : {}; } catch { /* Non-JSON hosting error. */ }
+    if (!response.ok) {
+      const error = new Error(data.error || (response.status === 500 ? 'API endpoint returned HTTP 500.' : `HTTP ${response.status}`));
+      error.status = response.status;
+      error.retryAfter = response.headers.get('Retry-After');
+      throw error;
+    }
+    return data;
+  }
+
+  async function fetchPagedJSON(url) {
+    for (let attempt = 0; ; attempt += 1) {
+      const delay = Math.max(0, nextApiRequestAt - Date.now());
+      nextApiRequestAt = Math.max(Date.now(), nextApiRequestAt) + REQUEST_GAP_MS;
+      if (delay) await sleep(delay);
+      try { return await fetchJSON(url); }
+      catch (error) {
+        if (error.status !== 429 || attempt >= 2) throw error;
+        const retrySeconds = Number(error.retryAfter);
+        await sleep(Number.isFinite(retrySeconds) && retrySeconds > 0 ? retrySeconds * 1000 : 10_000);
+      }
+    }
+  }
+
+  async function loadMarkets() {
+    if (marketBusy) return;
+    marketBusy = true; els.refresh.disabled = true; els.refresh.setAttribute('aria-busy', 'true');
+    if (!markets.length) { setMarketState('loading', 'Mengambil ticker Spot MEXC…'); showTableMessage('Mengambil data pasar', 'Menunggu respons MEXC.'); }
+    else setMarketState('loading', 'Memperbarui snapshot ticker MEXC…');
+    try {
+      const data = await fetchJSON('/api/mexc?kind=markets');
+      markets = Array.isArray(data.markets) ? data.markets : []; marketFetchedAt = data.fetchedAt; renderMarkets();
+      const currentPair = els.pair.value;
+      els.pair.replaceChildren(new Option('Pilih pair', ''), ...markets.map((market) => new Option(market.symbol, market.symbol)));
+      els.pair.disabled = markets.length === 0;
+      if (currentPair && markets.some((market) => market.symbol === currentPair)) els.pair.value = currentPair;
+      else if (currentPair) { els.pair.value = ''; els.signal.textContent = 'Pair tidak lagi berada dalam universe top-50 terkini.'; }
+      if (!markets.length) setMarketState('empty', 'MEXC tidak mengembalikan pair USDT yang memenuhi kriteria volume.');
+      else { const time = new Date(data.fetchedAt).toLocaleString('id-ID'); setMarketState('ready', `Sumber: ${data.source}. Snapshot ${time}; diurutkan berdasarkan quote volume USDT.`); els.stamp.textContent = `MEXC · ${time}`; }
+      renderMarkets();
+    } catch (error) {
+      const detail = apiFailureMessage(error);
+      setMarketState('error', `Gagal mengambil MEXC: ${detail}`);
+      if (!markets.length) showTableMessage('Endpoint data tidak tersedia', detail);
+      announce(`MEXC: ${detail}`);
+    } finally { marketBusy = false; els.refresh.disabled = false; els.refresh.removeAttribute('aria-busy'); updateReady(); }
+  }
+
+  function selectedStrategyConfig() { return Object.fromEntries([...els.params.querySelectorAll('[data-param]')].map((input) => [input.dataset.param, Number(input.value)])); }
+  function renderStrategyParams() {
+    const strategy = els.strategy.value;
+    if (!strategy) { els.params.replaceChildren(); els.signal.textContent = 'Pilih strategi untuk menampilkan kondisi sinyal.'; updateReady(); return; }
+    const isCross = strategy === 'ema' || strategy === 'sma';
+    const fields = isCross ? [{ id: 'fast', label: 'Periode cepat', min: 2, max: 199 }, { id: 'slow', label: 'Periode lambat', min: 3, max: 200 }]
+      : [{ id: 'rsi-period', label: 'Periode RSI', min: 2, max: 100 }, { id: 'oversold', label: 'Ambang oversold', min: 1, max: 49 }, { id: 'overbought', label: 'Ambang overbought', min: 51, max: 99 }];
+    const fragment = document.createDocumentFragment(); const rule = document.createElement('p'); rule.className = 'strategy-rule';
+    const signalLabel = labelTF(els.signalTF.value); const confirmLabel = labelTF(els.confirmTF.value);
+    rule.textContent = strategy === 'ema' ? `Sinyal ${signalLabel}: EMA cepat cross ke atas EMA lambat; konfirmasi bullish ${confirmLabel}.`
+      : strategy === 'sma' ? `Sinyal ${signalLabel}: SMA cepat cross ke atas SMA lambat; konfirmasi bullish ${confirmLabel}.`
+        : `Sinyal ${signalLabel}: RSI cross naik melewati oversold; RSI ${confirmLabel} harus di atas 50.`;
+    fragment.append(rule);
+    for (const field of fields) {
+      const wrap = document.createElement('div'); const label = document.createElement('label'); label.className = 'field-label'; label.htmlFor = `param-${field.id}`; label.textContent = field.label;
+      const input = document.createElement('input'); input.type = 'number'; input.id = `param-${field.id}`; input.dataset.param = field.id; input.min = String(field.min); input.max = String(field.max); input.step = '1'; input.required = true; input.value = saved[`param-${field.id}`] ?? '';
+      input.addEventListener('input', () => { persistInput(`param-${field.id}`, input.value); updateReady(); }); input.addEventListener('change', updateSelectedSignal);
+      wrap.append(label, input); fragment.append(wrap);
+    }
+    els.params.replaceChildren(fragment); updateReady(); updateSelectedSignal();
+  }
+
+  function syncStrategyRule() {
+    const rule = els.params.querySelector('.strategy-rule'); if (!rule || !els.strategy.value) return;
+    const signalLabel = labelTF(els.signalTF.value); const confirmLabel = labelTF(els.confirmTF.value); const strategy = els.strategy.value;
+    rule.textContent = strategy === 'ema' ? `Sinyal ${signalLabel}: EMA cepat cross ke atas EMA lambat; konfirmasi bullish ${confirmLabel}.`
+      : strategy === 'sma' ? `Sinyal ${signalLabel}: SMA cepat cross ke atas SMA lambat; konfirmasi bullish ${confirmLabel}.`
+        : `Sinyal ${signalLabel}: RSI cross naik melewati oversold; RSI ${confirmLabel} harus di atas 50.`;
+  }
+
+  function inputs() { return { capital: Number(byId('capital-input').value), years: Number(els.lookback.value), fee: Number(byId('fee-input').value), slippage: Number(byId('slippage-input').value) }; }
+  function parametersValid() {
+    const parameterInputs = [...els.params.querySelectorAll('[data-param]')];
+    if (!parameterInputs.length || parameterInputs.some((input) => input.value.trim() === '')) return false;
+    const config = selectedStrategyConfig();
+    if (parameterInputs.some((input) => !Number.isInteger(config[input.dataset.param]) || config[input.dataset.param] < Number(input.min) || config[input.dataset.param] > Number(input.max))) return false;
+    if ((els.strategy.value === 'ema' || els.strategy.value === 'sma') && config.fast >= config.slow) return false;
+    return true;
+  }
+  function timeframeValid() { return TF_MS[els.signalTF.value] && TF_MS[els.confirmTF.value] >= TF_MS[els.signalTF.value]; }
+  function estimatedWindow(years, signalTF, confirmTF, warmup = 0) {
+    const duration = 365.2425 * 24 * 60 * 60 * 1000 * years;
+    const signalBars = Math.ceil(duration / TF_MS[signalTF]) + warmup + 2;
+    const confirmBars = Math.ceil(duration / TF_MS[confirmTF]) + warmup + 2;
+    return { signalBars, confirmBars, totalBars: signalBars + confirmBars, pages: Math.ceil(signalBars / PAGE_SIZE) + Math.ceil(confirmBars / PAGE_SIZE) };
+  }
+  function currentWarmup() {
+    const config = selectedStrategyConfig();
+    return els.strategy.value === 'rsi' ? (config['rsi-period'] || 14) + 2 : (config.slow || 120) + 2;
+  }
+  function periodFits(years, signalTF, confirmTF) { return estimatedWindow(years, signalTF, confirmTF, currentWarmup()).totalBars <= MAX_HISTORY_CANDLES; }
+  function isValid() {
+    if (!markets.length || !els.pair.value || !els.strategy.value || !parametersValid() || !timeframeValid()) return false;
+    if (inputIds.some((id) => byId(id).value.trim() === '')) return false;
+    const value = inputs();
+    return value.capital > 0 && Number.isFinite(value.capital) && [0.25, 0.5, 1, 3, 5].includes(value.years) && periodFits(value.years, els.signalTF.value, els.confirmTF.value)
+      && Number.isFinite(value.fee) && value.fee >= 0 && value.fee <= 5 && Number.isFinite(value.slippage) && value.slippage >= 0 && value.slippage <= 5;
+  }
+  function updateReady() {
+    if (!els.run) return;
+    if (els.signalTF && els.confirmTF) {
+      const signalDuration = TF_MS[els.signalTF.value]; const confirmDuration = TF_MS[els.confirmTF.value];
+      const invalid = confirmDuration < signalDuration;
+      const message = invalid ? 'Timeframe konfirmasi harus sama atau lebih tinggi daripada timeframe sinyal.' : `Konfirmasi ${labelTF(els.confirmTF.value)} hanya memakai candle yang sudah selesai.`;
+      els.confirmTF.setCustomValidity(invalid ? message : '');
+      const hint = byId('tf-note'); if (hint) { hint.textContent = message; hint.classList.toggle('invalid-note', invalid); }
+    }
+    const years = Number(els.lookback.value); const signalTF = els.signalTF.value; const confirmTF = els.confirmTF.value;
+    for (const option of els.lookback.options) option.disabled = !periodFits(Number(option.value), signalTF, confirmTF);
+    const estimate = estimatedWindow(years, signalTF, confirmTF, currentWarmup());
+    if (els.periodNote) {
+      if (estimate.totalBars > MAX_HISTORY_CANDLES) els.periodNote.textContent = `${labelTF(signalTF)} + ${labelTF(confirmTF)} pada ${years} tahun memerlukan sekitar ${new Intl.NumberFormat('id-ID').format(estimate.totalBars)} candle. Batas run ${new Intl.NumberFormat('id-ID').format(MAX_HISTORY_CANDLES)}; pilih periode lebih pendek atau timeframe lebih tinggi.`;
+      else els.periodNote.textContent = `Perkiraan ${new Intl.NumberFormat('id-ID').format(estimate.totalBars)} candle · ±${estimate.pages} halaman MEXC. Cakupan aktual bergantung pair dan timeframe.`;
+    }
+    els.run.disabled = backtestBusy || !isValid();
+  }
+
+  function sma(values, period, index) {
+    if (index + 1 < period) return NaN; let total = 0;
+    for (let i = index - period + 1; i <= index; i += 1) total += values[i]; return total / period;
+  }
+  function emaSeries(values, period) {
+    const output = Array(values.length).fill(NaN); if (values.length < period) return output; let seed = 0;
+    for (let i = 0; i < period; i += 1) seed += values[i]; output[period - 1] = seed / period; const alpha = 2 / (period + 1);
+    for (let i = period; i < values.length; i += 1) output[i] = values[i] * alpha + output[i - 1] * (1 - alpha); return output;
+  }
+  function rsiSeries(values, period) {
+    const output = Array(values.length).fill(NaN); if (values.length <= period) return output; let gains = 0; let losses = 0;
+    for (let i = 1; i <= period; i += 1) { const delta = values[i] - values[i - 1]; if (delta > 0) gains += delta; else losses -= delta; }
+    gains /= period; losses /= period; const valueAt = () => losses === 0 ? 100 : 100 - 100 / (1 + gains / losses); output[period] = valueAt();
+    for (let i = period + 1; i < values.length; i += 1) { const delta = values[i] - values[i - 1]; gains = (gains * (period - 1) + Math.max(0, delta)) / period; losses = (losses * (period - 1) + Math.max(0, -delta)) / period; output[i] = valueAt(); }
+    return output;
+  }
+  function calculateSignals(closes, strategy, config) {
+    const enter = Array(closes.length).fill(false); const exit = Array(closes.length).fill(false);
+    if (strategy === 'ema' || strategy === 'sma') {
+      const fast = strategy === 'ema' ? emaSeries(closes, config.fast) : closes.map((_, i) => sma(closes, config.fast, i));
+      const slow = strategy === 'ema' ? emaSeries(closes, config.slow) : closes.map((_, i) => sma(closes, config.slow, i));
+      for (let i = 1; i < closes.length; i += 1) { if (![fast[i], slow[i], fast[i - 1], slow[i - 1]].every(Number.isFinite)) continue; enter[i] = fast[i - 1] <= slow[i - 1] && fast[i] > slow[i]; exit[i] = fast[i - 1] >= slow[i - 1] && fast[i] < slow[i]; }
+    } else {
+      const rsi = rsiSeries(closes, config['rsi-period']);
+      for (let i = 1; i < rsi.length; i += 1) { if (![rsi[i], rsi[i - 1]].every(Number.isFinite)) continue; enter[i] = rsi[i - 1] <= config.oversold && rsi[i] > config.oversold; exit[i] = rsi[i - 1] >= config.overbought && rsi[i] < config.overbought; }
+    }
+    return { enter, exit };
+  }
+
+  async function loadCandles(symbol, interval, limit = PAGE_SIZE) {
+    const key = `${symbol}:${interval}:latest:${limit}`; if (candleCache.has(key)) return candleCache.get(key);
+    const url = `/api/mexc?kind=klines&symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&limit=${limit}`;
+    const data = await fetchJSON(url); const duration = TF_MS[interval]; const now = Date.now();
+    const candles = data.candles.filter((candle) => candle.closeTime < now && candle.time + duration <= now).sort((a, b) => a.time - b.time);
+    const result = { candles, source: data.source, fetchedAt: data.fetchedAt, interval }; candleCache.set(key, result); return result;
+  }
+
+  function calendarStart(endTime, years, duration) {
+    const date = new Date(endTime); date.setUTCFullYear(date.getUTCFullYear() - years);
+    return Math.floor(date.getTime() / duration) * duration;
+  }
+  function periodBounds(years, interval, warmup) {
+    const duration = TF_MS[interval]; const endOpen = Math.floor(Date.now() / duration) * duration - duration;
+    const backtestStart = calendarStart(endOpen, years, duration);
+    return { backtestStart, endOpen, signalStart: backtestStart - (warmup + 2) * duration, endTime: endOpen + duration - 1 };
+  }
+  function expectedLastOpen(endTime, duration) { return Math.floor((endTime + 1) / duration) * duration - duration; }
+
+  async function loadCandleRange(symbol, interval, startTime, endTime, onProgress) {
+    const duration = TF_MS[interval]; const firstOpen = Math.floor(startTime / duration) * duration;
+    const lastOpen = expectedLastOpen(endTime, duration);
+    const cacheKey = `${symbol}:${interval}:${firstOpen}:${lastOpen}`;
+    if (candleCache.has(cacheKey)) return candleCache.get(cacheKey);
+    const promise = (async () => {
+      const candles = []; let cursor = firstOpen; let requests = 0; let fetchedAt = null;
+      while (cursor <= lastOpen) {
+        const pageEnd = Math.min(endTime, cursor + PAGE_SIZE * duration - 1);
+        const url = `/api/mexc?kind=klines&symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&limit=${PAGE_SIZE}&startTime=${cursor}&endTime=${pageEnd}`;
+        const data = await fetchPagedJSON(url); fetchedAt = data.fetchedAt || fetchedAt; requests += 1;
+        if (!Array.isArray(data.candles) || !data.candles.length) break;
+        const page = data.candles.filter((c) => c.time >= cursor && c.time <= pageEnd && c.closeTime < Date.now() && c.time + duration <= Date.now()).sort((a, b) => a.time - b.time);
+        if (!page.length) break;
+        const last = page.at(-1);
+        for (const candle of page) if (!candles.length || candle.time > candles.at(-1).time) candles.push(candle);
+        const next = last.time + duration;
+        if (next <= cursor) throw new Error(`Cursor pagination ${labelTF(interval)} tidak bergerak maju.`);
+        cursor = next;
+        onProgress?.(requests);
+      }
+      if (!candles.length) throw new Error(`MEXC tidak mengembalikan candle ${labelTF(interval)} pada awal rentang yang diminta (${new Date(firstOpen).toLocaleDateString('id-ID')}). Pilih periode lebih pendek atau timeframe dengan histori lebih dalam.`);
+      if (candles[0].time > firstOpen || candles.at(-1).time < lastOpen) {
+        throw new Error(`Coverage ${labelTF(interval)} tidak lengkap. Data yang diterima ${new Date(candles[0].time).toLocaleDateString('id-ID')}–${new Date(candles.at(-1).time).toLocaleDateString('id-ID')}; rentang yang diminta berakhir ${new Date(lastOpen).toLocaleDateString('id-ID')}.`);
+      }
+      return { candles, source: `MEXC Spot API /api/v3/klines interval=${interval}`, fetchedAt, interval, requests };
+    })();
+    candleCache.set(cacheKey, promise);
+    try { return await promise; } catch (error) { candleCache.delete(cacheKey); throw error; }
+  }
+
+  function assertValidCandles(candles, interval, label) {
+    const duration = TF_MS[interval];
+    for (let i = 0; i < candles.length; i += 1) {
+      const c = candles[i];
+      if (![c.time, c.open, c.high, c.low, c.close, c.closeTime].every(Number.isFinite) || c.time % duration !== 0 || c.open <= 0 || c.close <= 0 || c.low <= 0 || c.high < Math.max(c.open, c.close) || c.low > Math.min(c.open, c.close) || c.high < c.low) throw new Error(`OHLC atau waktu candle ${label} tidak valid.`);
+      if (i > 0 && c.time - candles[i - 1].time !== duration) throw new Error(`Gap candle ${label} antara ${new Date(candles[i - 1].time).toLocaleString('id-ID')} dan ${new Date(c.time).toLocaleString('id-ID')}; rentang ditolak.`);
+    }
+  }
+
+  function confirmationStates(candles, strategy, config) {
+    const closes = candles.map((c) => c.close);
+    if (strategy === 'ema' || strategy === 'sma') {
+      const fast = strategy === 'ema' ? emaSeries(closes, config.fast) : closes.map((_, i) => sma(closes, config.fast, i));
+      const slow = strategy === 'ema' ? emaSeries(closes, config.slow) : closes.map((_, i) => sma(closes, config.slow, i));
+      return fast.map((value, i) => Number.isFinite(value) && Number.isFinite(slow[i]) && value > slow[i]);
+    }
+    return rsiSeries(closes, config['rsi-period']).map((value) => Number.isFinite(value) && value > 50);
+  }
+  function confirmationIndex(candles, duration, decisionTime) {
+    let low = 0; let high = candles.length;
+    while (low < high) { const mid = (low + high) >> 1; if (candles[mid].time + duration <= decisionTime) low = mid + 1; else high = mid; }
+    return low - 1;
+  }
+  function isConfirmed(confirmCandles, states, confirmDuration, decisionTime) {
+    const index = confirmationIndex(confirmCandles, confirmDuration, decisionTime);
+    return index >= 0 && states[index];
+  }
+
+  function runBacktest(signalCandles, confirmCandles, windowStart, strategy, config, parameters, signalTF, confirmTF) {
+    const signals = calculateSignals(signalCandles.map((c) => c.close), strategy, config);
+    const confirmStates = confirmationStates(confirmCandles, strategy, config);
+    const signalMs = TF_MS[signalTF]; const confirmMs = TF_MS[confirmTF]; const fee = parameters.fee / 100; const slippage = parameters.slippage / 100;
+    let cash = parameters.capital; let quantity = 0; let inPosition = false; let trades = 0; let peak = cash; let maxDrawdown = 0;
+    const equity = [{ time: signalCandles[windowStart].time, value: cash }];
+    for (let i = windowStart; i < signalCandles.length - 1; i += 1) {
+      const next = signalCandles[i + 1]; const decisionTime = signalCandles[i].time + signalMs;
+      if (!inPosition && signals.enter[i] && isConfirmed(confirmCandles, confirmStates, confirmMs, decisionTime)) {
+        const fill = next.open * (1 + slippage); quantity = cash / (fill * (1 + fee)); cash = 0; inPosition = true;
+      } else if (inPosition && signals.exit[i]) {
+        const fill = next.open * (1 - slippage); cash = quantity * fill * (1 - fee); quantity = 0; inPosition = false; trades += 1;
+      }
+      const value = inPosition ? quantity * next.close : cash; equity.push({ time: next.time, value }); peak = Math.max(peak, value); if (peak > 0) maxDrawdown = Math.max(maxDrawdown, (peak - value) / peak);
+    }
+    if (inPosition) { const last = signalCandles.at(-1); cash = quantity * last.close * (1 - slippage) * (1 - fee); trades += 1; equity.at(-1).value = cash; peak = Math.max(peak, cash); if (peak > 0) maxDrawdown = Math.max(maxDrawdown, (peak - cash) / peak); }
+    const first = signalCandles[windowStart]; const last = signalCandles.at(-1); const bhQty = parameters.capital / (first.open * (1 + slippage) * (1 + fee)); const bhFinal = bhQty * last.close * (1 - slippage) * (1 - fee);
+    return { final: cash, returnPct: (cash / parameters.capital - 1) * 100, buyHoldPct: (bhFinal / parameters.capital - 1) * 100, maxDrawdownPct: maxDrawdown * 100, trades, equity };
+  }
+
+  function downsampleEquity(equity, maxPoints = 1600) {
+    if (equity.length <= maxPoints) return equity;
+    const result = [equity[0]]; const bucketCount = Math.floor((maxPoints - 2) / 2); const bucketSize = (equity.length - 2) / bucketCount;
+    for (let bucket = 0; bucket < bucketCount; bucket += 1) {
+      const start = 1 + Math.floor(bucket * bucketSize); const end = Math.min(equity.length - 1, 1 + Math.floor((bucket + 1) * bucketSize));
+      let minIndex = start; let maxIndex = start;
+      for (let i = start + 1; i < end; i += 1) { if (equity[i].value < equity[minIndex].value) minIndex = i; if (equity[i].value > equity[maxIndex].value) maxIndex = i; }
+      if (minIndex !== maxIndex) result.push(...(minIndex < maxIndex ? [equity[minIndex], equity[maxIndex]] : [equity[maxIndex], equity[minIndex]]));
+      else result.push(equity[minIndex]);
+    }
+    result.push(equity.at(-1)); return result;
+  }
+  function makeEquityChart(equity, symbol) {
+    const width = 900; const height = 230; const pad = 18; const pointsData = downsampleEquity(equity); const values = pointsData.map((p) => p.value); const low = Math.min(...values); const span = Math.max(...values) - low || 1;
+    const points = pointsData.map((p, i) => `${(pad + i / Math.max(1, pointsData.length - 1) * (width - 2 * pad)).toFixed(1)},${(height - pad - (p.value - low) / span * (height - 2 * pad)).toFixed(1)}`).join(' ');
+    return `<svg class="equity-chart" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="equity-title equity-description" preserveAspectRatio="none"><title id="equity-title">Kurva ekuitas ${escapeHTML(symbol)}</title><desc id="equity-description">Nilai bergerak dari ${formatUSDT(equity[0].value)} USDT menjadi ${formatUSDT(equity.at(-1).value)} USDT selama periode pengujian.</desc><line x1="${pad}" y1="${height - pad}" x2="${width - pad}" y2="${height - pad}" /><polyline points="${points}" /></svg>`;
+  }
+  function renderBacktest(result, sources, signalCandles, windowStart, parameters, signalTF, confirmTF) {
+    const tested = signalCandles.slice(windowStart); const firstDate = new Date(tested[0].time).toLocaleString('id-ID'); const lastDate = new Date(tested.at(-1).time).toLocaleString('id-ID');
+    const rClass = result.returnPct >= 0 ? 'positive' : 'negative'; const bClass = result.buyHoldPct >= 0 ? 'positive' : 'negative';
+    els.period.textContent = `${firstDate} — ${lastDate} · ${tested.length.toLocaleString('id-ID')} candle ${labelTF(signalTF)} / konfirmasi ${labelTF(confirmTF)}`;
+    els.results.innerHTML = `<div class="metric-grid"><div><span>RETURN BERSIH</span><b class="${rClass}">${result.returnPct >= 0 ? '+' : ''}${result.returnPct.toFixed(2)}%</b><small>${formatUSDT(result.final)} USDT akhir</small></div><div><span>MAX DRAWDOWN</span><b class="negative">-${result.maxDrawdownPct.toFixed(2)}%</b><small>peak-to-trough</small></div><div><span>TRADE SELESAI</span><b>${result.trades}</b><small>round-trip</small></div><div><span>BUY &amp; HOLD</span><b class="${bClass}">${result.buyHoldPct >= 0 ? '+' : ''}${result.buyHoldPct.toFixed(2)}%</b><small>periode dan biaya sama</small></div></div><div class="chart-wrap">${makeEquityChart(result.equity, els.pair.value)}</div><p class="chart-text">Ekuitas: ${formatUSDT(parameters.capital)} → ${formatUSDT(result.final)} USDT. ${result.equity.length.toLocaleString('id-ID')} observasi; grafik diringkas untuk tampilan.</p><p class="result-source">Sumber: ${escapeHTML(sources.signal.source)} (${labelTF(signalTF)}) dan ${escapeHTML(sources.confirm.source)} (${labelTF(confirmTF)}); diambil ${new Date(sources.signal.fetchedAt).toLocaleString('id-ID')}. Candle lengkap, ${firstDate}–${lastDate}. Sinyal pada close diuji pada open candle berikutnya. Fee ${parameters.fee}% dan slippage ${parameters.slippage}% per sisi. Buy &amp; hold memakai rentang dan biaya sama. Universe top-50 terkini menimbulkan survivorship bias.</p>`;
+  }
+  function showBacktestError(message) { els.results.innerHTML = `<div class="result-error" role="alert">Backtest tidak tersedia: ${escapeHTML(message)}</div>`; els.period.textContent = 'RUN DITOLAK'; els.signal.textContent = 'Run dihentikan karena API, coverage, atau validasi candle.'; }
+
+  async function executeBacktest() {
+    if (!isValid()) { els.form.reportValidity(); announce('Parameter belum valid untuk periode dan timeframe ini.'); return; }
+    backtestBusy = true; els.run.disabled = true; els.run.textContent = 'Menyiapkan akuisisi…'; els.signal.textContent = 'Mengambil candle historis MEXC; hasil dihitung setelah coverage dan OHLC lolos validasi.';
+    try {
+      const parameters = inputs(); const config = selectedStrategyConfig(); const signalTF = els.signalTF.value; const confirmTF = els.confirmTF.value;
+      const warmup = els.strategy.value === 'rsi' ? config['rsi-period'] + 2 : config.slow + 2;
+      const signalBounds = periodBounds(parameters.years, signalTF, warmup);
+      const confirmBounds = periodBounds(parameters.years, confirmTF, warmup);
+      let completedPages = 0;
+      const totalPages = estimatedWindow(parameters.years, signalTF, confirmTF, warmup).pages;
+      const onPage = () => { completedPages += 1; els.run.textContent = `Mengambil data ${Math.min(completedPages, totalPages)} / ${totalPages}`; };
+      const [signalData, confirmData] = await Promise.all([
+        loadCandleRange(els.pair.value, signalTF, signalBounds.signalStart, signalBounds.endTime, onPage),
+        loadCandleRange(els.pair.value, confirmTF, confirmBounds.signalStart, signalBounds.endTime, onPage)
+      ]);
+      const signalCandles = signalData.candles; const confirmCandles = confirmData.candles;
+      assertValidCandles(signalCandles, signalTF, labelTF(signalTF));
+      if (signalTF !== confirmTF) assertValidCandles(confirmCandles, confirmTF, `konfirmasi ${labelTF(confirmTF)}`);
+      let low = 0; let high = signalCandles.length;
+      while (low < high) { const mid = (low + high) >> 1; if (signalCandles[mid].time < signalBounds.backtestStart) low = mid + 1; else high = mid; }
+      const windowStart = low;
+      if (windowStart >= signalCandles.length - 1) throw new Error(`Tidak ada rentang ${labelTF(signalTF)} yang dapat diuji.`);
+      if (signalCandles[windowStart].time > signalBounds.backtestStart) throw new Error(`Coverage ${labelTF(signalTF)} mulai ${new Date(signalCandles[windowStart].time).toLocaleDateString('id-ID')}, setelah awal periode yang diminta ${new Date(signalBounds.backtestStart).toLocaleDateString('id-ID')}.`);
+      const result = runBacktest(signalCandles, confirmCandles, windowStart, els.strategy.value, config, parameters, signalTF, confirmTF);
+      renderBacktest(result, { signal: signalData, confirm: confirmData }, signalCandles, windowStart, parameters, signalTF, confirmTF);
+      els.signal.textContent = `${els.pair.value}: run ${parameters.years} tahun selesai pada ${labelTF(signalTF)} / ${labelTF(confirmTF)}. Data ${signalData.requests + confirmData.requests} halaman; riset historis.`;
+    } catch (error) { const message = apiFailureMessage(error); showBacktestError(message); announce(message); }
+    finally { backtestBusy = false; els.run.innerHTML = 'Jalankan backtest <span aria-hidden="true">↗</span>'; updateReady(); }
+  }
+
+  async function updateSelectedSignal() {
+    const requestId = ++signalRequestId; if (!els.pair.value || !els.strategy.value || !parametersValid() || !timeframeValid()) return;
+    const symbol = els.pair.value; const config = selectedStrategyConfig(); const signalTF = els.signalTF.value; const confirmTF = els.confirmTF.value;
+    els.signal.textContent = `Menghitung sinyal ${symbol} · ${labelTF(signalTF)} / ${labelTF(confirmTF)}…`;
+    try {
+      const [sd, cd] = await Promise.all([loadCandles(symbol, signalTF, PAGE_SIZE), loadCandles(symbol, confirmTF, PAGE_SIZE)]);
+      if (requestId !== signalRequestId) return;
+      const s = sd.candles; const c = cd.candles; const warmup = currentWarmup();
+      if (s.length < warmup || c.length < warmup) throw new Error(`Candle historis tidak cukup untuk warm-up ${warmup} bar.`);
+      assertValidCandles(s.slice(-Math.min(s.length, warmup + 2)), signalTF, labelTF(signalTF));
+      if (signalTF !== confirmTF) assertValidCandles(c.slice(-Math.min(c.length, warmup + 2)), confirmTF, `konfirmasi ${labelTF(confirmTF)}`);
+      const signals = calculateSignals(s.map((x) => x.close), els.strategy.value, config); const states = confirmationStates(c, els.strategy.value, config); const i = s.length - 1;
+      const confirmed = isConfirmed(c, states, TF_MS[confirmTF], s[i].time + TF_MS[signalTF]); const date = new Date(s[i].time).toLocaleString('id-ID');
+      if (signals.enter[i] && confirmed) els.signal.textContent = `${symbol}: entry ${labelTF(signalTF)} dikonfirmasi ${labelTF(confirmTF)} pada close ${date}; fill hipotesis di open bar berikutnya.`;
+      else if (signals.enter[i]) els.signal.textContent = `${symbol}: entry ${labelTF(signalTF)} belum dikonfirmasi ${labelTF(confirmTF)} pada ${date}.`;
+      else if (signals.exit[i]) els.signal.textContent = `${symbol}: exit ${labelTF(signalTF)} pada close ${date}.`;
+      else els.signal.textContent = `${symbol}: tidak ada cross entry/exit pada candle ${labelTF(signalTF)} terakhir (${date}).`;
+    } catch (error) { if (requestId === signalRequestId) els.signal.textContent = `Sinyal ${symbol} tidak tersedia: ${apiFailureMessage(error)}`; }
+  }
+
+  for (const id of inputIds) {
+    const input = byId(id); if (saved[id] != null) input.value = saved[id];
+    input.addEventListener('input', () => { persistInput(id, input.value); updateReady(); });
+    input.addEventListener('change', updateReady);
+  }
+  if (![...els.lookback.options].some((option) => option.value === saved['lookback-years'])) els.lookback.value = '1';
+  if (saved['signal-tf'] && TF_MS[saved['signal-tf']]) els.signalTF.value = saved['signal-tf'];
+  if (saved['confirm-tf'] && TF_MS[saved['confirm-tf']]) els.confirmTF.value = saved['confirm-tf'];
+  els.signalTF.addEventListener('change', () => { persistInput('signal-tf', els.signalTF.value); syncStrategyRule(); updateReady(); updateSelectedSignal(); });
+  els.confirmTF.addEventListener('change', () => { persistInput('confirm-tf', els.confirmTF.value); syncStrategyRule(); updateReady(); updateSelectedSignal(); });
+  els.refresh.addEventListener('click', loadMarkets);
+  els.pair.addEventListener('change', () => { if (els.pair.value) selectPair(els.pair.value); else { updateReady(); els.signal.textContent = 'Pilih pasangan untuk menampilkan sinyal.'; } });
+  els.strategy.addEventListener('change', renderStrategyParams); els.form.addEventListener('input', updateReady);
+  els.form.addEventListener('submit', (event) => { event.preventDefault(); executeBacktest(); });
+  renderStrategyParams(); updateReady(); loadMarkets();
+})();

@@ -1,0 +1,30 @@
+# TODO
+
+- [ ] Scanner pasar MEXC aktual
+  - Ambil ticker Spot publik MEXC, pilih simbol USDT, urutkan quote volume menurun, dan tampilkan maksimal 50 pair dengan harga, perubahan 24 jam yang dinormalisasi sebagai persen, volume, timestamp, sumber, serta status loading/error/empty.
+  - Refresh meminta snapshot baru; pemilihan pair mengisi form riset dan pair yang hilang dari top-50 terbaru harus diberi tahu.
+- [ ] Proxy MEXC publik dan Preview/production
+  - `api/mexc.js` hanya menerima GET dan whitelist operasi ticker serta klines; host upstream tetap `api.mexc.com`, tanpa API key, endpoint privat, atau fungsi order.
+  - Candle menerima interval 1m, 5m, 15m, 30m, 60m, 4h, dan 1d; setiap halaman API membatasi limit 1–500 dan mendukung pasangan `startTime`/`endTime` untuk pagination.
+  - `dev-server.js` melayani aset lokal dan memanggil handler proxy yang sama. Hosting statis yang tidak menjalankan fungsi API tidak boleh ditandai berfungsi untuk scanner/backtest.
+- [ ] Strategi multi-timeframe
+  - Strategi tetap kosong saat halaman pertama dibuka dan harus dipilih manual: EMA crossover, SMA crossover, atau RSI threshold reversal.
+  - Sediakan pilihan timeframe sinyal dan konfirmasi antara 1m, 5m, 15m, 30m, 1h, 4h, dan 1d; default sinyal 15m dan konfirmasi 4h; timeframe konfirmasi harus sama atau lebih tinggi.
+  - EMA/SMA entry-cross pada timeframe sinyal membutuhkan fast MA > slow MA di candle konfirmasi terakhir yang telah selesai. RSI entry-cross pada timeframe sinyal membutuhkan RSI konfirmasi > 50. Exit berasal dari aturan timeframe sinyal.
+- [ ] Backtest historis multi-tahun
+  - Sediakan periode historis hingga 5 tahun dan paginasi bertahap berdasarkan `startTime`/`endTime`, mematuhi maksimum 500 candle per respons MEXC.
+  - Batas pemrosesan per run dan estimasi jumlah candle/request mencegah rentang ekstrem pada timeframe rendah; opsi yang melampaui batas tidak dapat dijalankan dan menjelaskan batas yang berlaku.
+  - Pemeriksaan coverage menggunakan tanggal aktual data MEXC; jika pair/timeframe tidak memiliki histori penuh, hentikan dengan rentang tersedia dan jangan mengarang, mengisi, atau diam-diam memperpendek periode.
+  - Candle lengkap saja; warm-up, OHLC, alignment, serta gap divalidasi untuk kedua timeframe. Tampilkan progres saat mengambil halaman data.
+  - Sinyal memakai close candle dan eksekusi hipotetis pada open candle berikutnya. Fee dan slippage eksplisit per sisi, posisi long tanpa leverage; tidak ada order nyata.
+  - Hasil mencakup return bersih, max drawdown, trade round-trip, kurva ekuitas, tanggal, jumlah candle, timeframe, sumber/timestamp, buy-and-hold pada periode dan biaya sama, serta catatan survivorship bias.
+- [ ] Bahasa antarmuka
+  - Ganti microcopy yang bertele-tele atau terdengar seperti tutorial pemula dengan label dan status ringkas bergaya meja riset; pertahankan instruksi yang perlu, status error, dan batasan metodologi penting.
+- [ ] README mesin
+  - Jelaskan Preview, arsitektur frontend/proxy, alur ticker dan klines, strategi multi-TF, asumsi fill/biaya, pagination histori lima tahun, batas cakupan MEXC, serta konfigurasi Vercel.
+- [ ] UI dan aksesibilitas
+  - Pertahankan desain quant research desk, layout responsif, label form, keyboard/focus, status live region, progres unduhan, serta chart yang tetap ringan dan punya alternatif tekstual.
+- [ ] Checkpoint, repository GitHub, dan deployment
+  - Review sintaks, perilaku proxy untuk setiap interval dan pagination, route manifest, Preview, artefak `dist/`, dan diff.
+  - Buat checkpoint di branch `main`; perbarui salinan terpisah BitPluse tanpa force-push.
+  - Konfigurasikan deployment yang menjalankan frontend statis beserta fungsi `/api/mexc`; verifikasi endpoint dan backtest sebelum menyatakan deployment berfungsi. Jangan aktifkan auto-publish.

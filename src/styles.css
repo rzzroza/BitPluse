@@ -1672,6 +1672,32 @@ a {
   opacity: 0.58;
   cursor: not-allowed;
 }
+.ai-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin: 12px 0;
+}
+.ai-filters label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font: 9px var(--mono);
+  text-transform: uppercase;
+}
+.ai-filters select {
+  min-height: 32px;
+  padding: 4px 26px 4px 9px;
+  border: 1px solid var(--line-strong);
+  background: var(--paper-bright);
+  color: var(--ink);
+  font: 11px var(--sans);
+}
+.ai-candidate-cell {
+  white-space: pre-line !important;
+  min-width: 180px;
+}
 .ai-table-wrap {
   max-width: 100%;
   margin-top: 11px;
@@ -1705,6 +1731,28 @@ a {
   white-space: normal;
   text-align: center;
 }
+.ai-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+  color: var(--muted);
+  font: 9px var(--mono);
+}
+.ai-pagination button {
+  min-height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.ai-pagination button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 .ai-empty-cell strong,
 .ai-empty-cell span {
   display: block;
@@ -1737,6 +1785,18 @@ a {
   }
 }
 @media (max-width: 600px) {
+  .ai-filters {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .ai-filters label {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .ai-filters select {
+    width: 100%;
+  }
   .ai-status-band {
     align-items: flex-start;
     flex-wrap: wrap;

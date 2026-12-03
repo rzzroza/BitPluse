@@ -4,9 +4,11 @@
   const endpoint = '/api/ai-backtest';
   const refreshButton = document.getElementById('ai-refresh');
   const stageOrder = ['single', 'double', 'triple'];
+  const PAGE_SIZE = 50;
   let lastRequestAt = 0;
   let inFlight = false;
-
+  let currentData = null;
+  let pageIndex = 0;
   const byId = (id) => document.getElementById(id);
   const setText = (id, value) => {
     const element = byId(id);
@@ -21,20 +23,47 @@
       day: '2-digit',
       month: 'short',
       year: '2-digit',
-      ...(includeTime
-        ? { hour: '2-digit', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short' }
-        : {}),
+      ...(includeTime ? { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' } : {}),
       timeZone: 'UTC',
     }).format(new Date(value));
+  };
+  const filteredCandidates = () => {
+    const market = byId('ai-market-filter')?.value || 'all';
+    const pair = byId('ai-pair-filter')?.value || 'all';
+    const timeframe = byId('ai-timeframe-filter')?.value || 'all';
+    const candidates =
+      currentData?.schemaVersion === 3 && Array.isArray(currentData.series)
+        ? currentData.series.flatMap((series) =>
+            series.bestCandidate ? [{ ...series.bestCandidate, ...series }] : [],
+          )
+        : currentData?.leaderboard || [];
+    return candidates
+      .filter(
+        (item) =>
+          (market === 'all' || (item.market || 'spot') === market) &&
+          (pair === 'all' || (item.pair || 'BTC/USDT') === pair) &&
+          (timeframe === 'all' || (item.interval || '1d') === timeframe),
+      )
+      .sort(
+        (a, b) =>
+          b.score - a.score ||
+          a.market.localeCompare(b.market) ||
+          a.symbol.localeCompare(b.symbol) ||
+          a.interval.localeCompare(b.interval),
+      );
   };
   const setEmpty = (title, note) => {
     const body = byId('ai-leaderboard-body');
     if (!body) return;
+    pageIndex = 0;
+    if (byId('ai-page-prev')) byId('ai-page-prev').disabled = true;
+    if (byId('ai-page-next')) byId('ai-page-next').disabled = true;
+    setText('ai-page-status', '0–0 dari 0');
     const row = document.createElement('tr');
     const cell = document.createElement('td');
     const strong = document.createElement('strong');
     const span = document.createElement('span');
-    cell.colSpan = 8;
+    cell.colSpan = 9;
     cell.className = 'ai-empty-cell';
     strong.textContent = title;
     span.textContent = note;
@@ -57,22 +86,56 @@
       else state.textContent = 'ANTREAN';
     });
   };
-  const renderLeaderboard = (items) => {
+  const refreshPairOptions = (series, leaderboard) => {
+    const select = byId('ai-pair-filter');
+    if (!select) return;
+    const chosen = select.value;
+    const pairs = [
+      ...new Set(
+        [...series.map((s) => s.pair), ...leaderboard.map((s) => s.pair || 'BTC/USDT')].filter(
+          Boolean,
+        ),
+      ),
+    ].sort();
+    select.replaceChildren(new Option('Semua pasangan', 'all'));
+    for (const pair of pairs) select.add(new Option(pair, pair));
+    if (pairs.includes(chosen)) select.value = chosen;
+  };
+  const refreshTimeframeOptions = (series, leaderboard) => {
+    const select = byId('ai-timeframe-filter');
+    if (!select) return;
+    const chosen = select.value;
+    const intervals = [
+      ...new Set([...series, ...leaderboard].map((item) => item.interval).filter(Boolean)),
+    ].sort((a, b) => ['15m', '1h', '4h', '1d'].indexOf(a) - ['15m', '1h', '4h', '1d'].indexOf(b));
+    select.replaceChildren(new Option('Semua timeframe', 'all'));
+    for (const interval of intervals) select.add(new Option(interval, interval));
+    if (intervals.includes(chosen)) select.value = chosen;
+  };
+  const renderLeaderboard = () => {
     const body = byId('ai-leaderboard-body');
     if (!body) return;
+    const items = filteredCandidates();
     if (!items.length) {
       setEmpty(
-        'Belum ada kandidat tervalidasi.',
-        'Leaderboard akan menampilkan hasil hanya setelah cakupan historis dan metrik melewati pemeriksaan.',
+        'Tidak ada kandidat untuk filter ini.',
+        'Pilih pasar atau pasangan lain, atau tunggu hasil tervalidasi.',
       );
       return;
     }
+    const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+    pageIndex = Math.min(pageIndex, pageCount - 1);
+    const visibleItems = items.slice(pageIndex * PAGE_SIZE, (pageIndex + 1) * PAGE_SIZE);
     const fragment = document.createDocumentFragment();
-    for (const item of items) {
+    for (const [pageOffset, item] of visibleItems.entries()) {
       const row = document.createElement('tr');
+      const metadata = item.exchange
+        ? `${item.exchange} · ${item.market.toUpperCase()} · ${item.pair} · ${item.interval} · ${date(item.historyStart)}—${date(item.historyEnd)} · ${item.source}`
+        : `MEXC · SPOT · BTC/USDT · 1d · ${date(currentData.coverage?.testStart)}—${date(currentData.coverage?.testEnd)} · sumber v1`;
       const values = [
-        String(item.rank),
+        String(item.rank ?? pageIndex * PAGE_SIZE + pageOffset + 1),
         `${item.name} · ${item.family.toUpperCase()}`,
+        metadata,
         pct(item.returnPct),
         pct(item.benchmarkPct),
         pct(item.maxDrawdownPct),
@@ -83,15 +146,26 @@
       for (const [index, value] of values.entries()) {
         const cell = document.createElement('td');
         cell.textContent = value;
-        if ([2, 3, 5].includes(index))
+        if (index === 1) cell.className = 'ai-candidate-cell';
+        if ([3, 4, 6].includes(index))
           cell.className = value.startsWith('−') ? 'negative' : 'positive';
         row.append(cell);
       }
       fragment.append(row);
     }
     body.replaceChildren(fragment);
+    const previous = byId('ai-page-prev');
+    const next = byId('ai-page-next');
+    if (previous) previous.disabled = pageIndex <= 0;
+    if (next) next.disabled = pageIndex >= pageCount - 1;
+    setText(
+      'ai-page-status',
+      `${pageIndex * PAGE_SIZE + 1}–${Math.min((pageIndex + 1) * PAGE_SIZE, items.length)} dari ${count(items.length)}`,
+    );
   };
   const render = (data, isStale) => {
+    currentData = data;
+    const v2 = data.schemaVersion >= 2;
     const updated = date(data.updatedAt, true);
     const history = data.coverage?.historyYears;
     const availableIndicators = data.search?.availableIndicators;
@@ -101,11 +175,11 @@
     const statusCopy = {
       running: [
         'Pencarian berjalan di latar.',
-        'Halaman ini tidak menjalankan komputasi; snapshot diperbarui oleh worker terpisah.',
+        'Halaman ini hanya membaca ringkasan; pencarian dijalankan worker terpisah.',
       ],
       coverage_pending: [
         'Cakupan data sedang diverifikasi.',
-        'Belum ada performa yang dipublikasikan sebelum histori minimal 5 tahun dan kelengkapan data lolos validasi.',
+        'Performa hanya ditampilkan setelah cakupan historis lolos pemeriksaan.',
       ],
       paused: [
         'Worker sedang dijeda.',
@@ -113,7 +187,7 @@
       ],
       not_started: [
         'Worker belum menerbitkan snapshot.',
-        'Halaman situs sudah tersedia, tetapi pencarian latar belum diaktifkan. Belum ada data performa untuk ditampilkan.',
+        'Belum ada data performa untuk ditampilkan.',
       ],
     };
     const [title, note] = statusCopy[data.status] || statusCopy.not_started;
@@ -128,13 +202,20 @@
             : 'BELUM AKTIF',
     );
     setText('ai-overview-updated', updated);
-    setText('ai-overview-coverage', historyValid ? `${history.toFixed(1)} TAHUN` : 'BELUM LULUS');
+    setText(
+      'ai-overview-coverage',
+      v2
+        ? `${count(data.universe.completeSeries)} / ${count(data.universe.totalSeries)} SERI`
+        : historyValid
+          ? `${history.toFixed(1)} TAHUN`
+          : 'BELUM LULUS',
+    );
     setText('ai-overview-candidate', candidate ? candidate.name : '—');
     setText(
       'ai-indicator-note',
       Number.isSafeInteger(availableIndicators)
-        ? `${count(availableIndicators)} definisi indikator OHLCV tervalidasi; setiap indikator diuji sekali pada baseline Single sebelum pencarian kombinasi. Funding/OI dan MVRV dikecualikan karena histori input point-in-time belum tersedia.`
-        : 'Katalog mengikuti seluruh definisi indikator OHLCV yang didukung runtime; input eksternal point-in-time yang belum tersedia dikecualikan.',
+        ? `${count(availableIndicators)} definisi indikator OHLCV tervalidasi.`
+        : 'Katalog mengikuti definisi indikator OHLCV yang didukung runtime.',
     );
     setText('ai-status-title', isStale ? 'Menampilkan ringkasan tersimpan.' : title);
     setText(
@@ -142,12 +223,21 @@
       isStale ? 'Koneksi snapshot gagal; menampilkan salinan terakhir yang tersedia.' : note,
     );
     setText('ai-updated', `PEMBARUAN TERAKHIR · ${updated}${isStale ? ' · SALINAN CACHE' : ''}`);
-    setText('ai-history-years', historyValid ? `${history.toFixed(1)} th` : '—');
+    setText(
+      'ai-history-years',
+      v2
+        ? `${count(data.universe.totalSeries)} SERI`
+        : historyValid
+          ? `${history.toFixed(1)} th`
+          : '—',
+    );
     setText(
       'ai-history-note',
-      historyValid
-        ? `${count(data.coverage.candles)} candle lengkap · ${date(data.coverage.testStart)}—${date(data.coverage.testEnd)}`
-        : 'Menunggu validasi minimal 5 tahun',
+      v2
+        ? `${count(data.universe.spotSeries)} Spot · ${count(data.universe.futuresSeries)} Futures · ${count(data.universe.pendingSeries)} menunggu`
+        : historyValid
+          ? `${count(data.coverage.candles)} candle · ${date(data.coverage.testStart)}—${date(data.coverage.testEnd)}`
+          : 'Menunggu validasi minimal 5 tahun',
     );
     setText('ai-trials', count(data.search.trialsTested));
     setText(
@@ -166,7 +256,9 @@
             : 'BELUM AKTIF',
     );
     updateStages(data.search.stage, data.status);
-    renderLeaderboard(data.leaderboard);
+    refreshPairOptions(v2 ? data.series : [], data.leaderboard);
+    refreshTimeframeOptions(v2 ? data.series : [], data.leaderboard);
+    renderLeaderboard();
   };
   const renderFailure = () => {
     setText('ai-overview-status', 'TIDAK TERSEDIA');
@@ -201,7 +293,7 @@
       if (
         !response.ok ||
         !payload ||
-        payload.schemaVersion !== 1 ||
+        ![1, 2, 3].includes(payload.schemaVersion) ||
         !Array.isArray(payload.leaderboard)
       )
         throw new Error('Snapshot tidak valid.');
@@ -217,7 +309,19 @@
       }
     }
   };
-
+  for (const id of ['ai-market-filter', 'ai-pair-filter', 'ai-timeframe-filter'])
+    byId(id)?.addEventListener('change', () => {
+      pageIndex = 0;
+      renderLeaderboard();
+    });
+  byId('ai-page-prev')?.addEventListener('click', () => {
+    pageIndex = Math.max(0, pageIndex - 1);
+    renderLeaderboard();
+  });
+  byId('ai-page-next')?.addEventListener('click', () => {
+    pageIndex += 1;
+    renderLeaderboard();
+  });
   if (refreshButton) refreshButton.addEventListener('click', () => load(true));
   load(false);
 })();

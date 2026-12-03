@@ -45,12 +45,12 @@
           <div class="crumbs">
             <span>BitPulse</span><span class="crumb-sep">/</span><strong>AI Backtest</strong>
           </div>
-          <div class="topbar-meta"><span class="data-mode">RISET · SPOT</span></div>
+          <div class="topbar-meta"><span class="data-mode">RISET · SPOT + FUTURES</span></div>
         </header>
         <div class="page-wrap ai-page">
           <section class="page-intro" aria-labelledby="page-title">
             <div class="intro-copy">
-              <p class="eyebrow"><span>PENCARIAN STRATEGI</span><span>SPOT · BTC/USDT</span></p>
+              <p class="eyebrow"><span>PENCARIAN STRATEGI</span><span>SEMUA ASET MEXC</span></p>
               <h1 id="page-title">Strategi diuji<br /><em>bertahap dan terukur.</em></h1>
               <p class="intro-note">
                 Worker latar membandingkan Single, Double, lalu Triple pada histori MEXC. Halaman
@@ -157,6 +157,28 @@
                   Perbarui ringkasan
                 </button>
               </div>
+              <div class="ai-filters" aria-label="Filter kandidat">
+                <label for="ai-market-filter"
+                  >Pasar
+                  <select id="ai-market-filter">
+                    <option value="all">Semua pasar</option>
+                    <option value="spot">Spot</option>
+                    <option value="futures">Futures</option>
+                  </select>
+                </label>
+                <label for="ai-pair-filter"
+                  >Pasangan
+                  <select id="ai-pair-filter">
+                    <option value="all">Semua pasangan</option>
+                  </select>
+                </label>
+                <label for="ai-timeframe-filter"
+                  >Timeframe
+                  <select id="ai-timeframe-filter">
+                    <option value="all">Semua timeframe</option>
+                  </select>
+                </label>
+              </div>
               <div
                 class="ai-table-wrap"
                 tabindex="0"
@@ -167,6 +189,7 @@
                     <tr>
                       <th scope="col">#</th>
                       <th scope="col">KANDIDAT</th>
+                      <th scope="col">SUMBER &amp; HISTORI</th>
                       <th scope="col">RETURN BERSIH</th>
                       <th scope="col">BUY &amp; HOLD</th>
                       <th scope="col">MAX DD</th>
@@ -185,6 +208,11 @@
                   </tbody>
                 </table>
               </div>
+              <nav class="ai-pagination" aria-label="Navigasi kandidat">
+                <button id="ai-page-prev" type="button" disabled>Sebelumnya</button>
+                <span id="ai-page-status" aria-live="polite">0–0 dari 0</span>
+                <button id="ai-page-next" type="button" disabled>Berikutnya</button>
+              </nav>
               <p class="ai-table-foot">
                 METRIK PUBLIK · SNAPSHOT TERKONTROL · DETAIL DATA TETAP PRIVAT
               </p>

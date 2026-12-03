@@ -87,3 +87,62 @@ test('backtest entry dan exit pada open candle berikutnya dengan fee/slippage ke
   nearly(trade.netReturnPct, (proceeds / parameters.capital - 1) * 100);
   assert.equal(trade.exitReason, 'Sinyal keluar');
 });
+
+test('benchmark BTC membeli satu kali lalu menahan sampai akhir dengan fee dan slippage dua sisi', () => {
+  const btc = candlesFromCloses([100, 150, 200], { 0: 100 });
+  const parameters = { capital: 1_000, fee: 0.1, slippage: 0.2 };
+  const result = Engine.calculateBuyAndHold(btc, parameters);
+  const quantity = 1_000 / (100 * 1.002 * 1.001);
+  const final = quantity * 200 * 0.998 * 0.999;
+  assert.equal(result.symbol, 'BTC/USDT');
+  nearly(result.quantity, quantity);
+  nearly(result.final, final);
+  nearly(result.returnPct, (final / 1_000 - 1) * 100);
+  assert.equal(result.startTime, btc[0].time);
+  assert.equal(result.endTime, btc.at(-1).closeTime);
+});
+
+test('benchmark tidak tersedia untuk histori invalid dan backtest tidak mengganti BTC dengan pair strategi', () => {
+  assert.equal(Engine.calculateBuyAndHold([], { capital: 1_000, fee: 0, slippage: 0 }), null);
+  assert.equal(
+    Engine.calculateBuyAndHold(candlesFromCloses([100, 110]), {
+      capital: 1_000,
+      fee: 6,
+      slippage: 0,
+    }),
+    null,
+  );
+  const signalCandles = candlesFromCloses([100, 101, 102, 103]);
+  const result = Engine.runBacktest(
+    signalCandles,
+    signalCandles,
+    0,
+    'ema',
+    { fast: 1, slow: 2 },
+    { capital: 1_000, fee: 0, slippage: 0 },
+    '1m',
+    '1m',
+  );
+  assert.equal(result.benchmark, null);
+  assert.equal(result.buyHoldPct, null);
+});
+
+test('benchmark hanya memakai candle harian UTC lengkap di dalam rentang strategi', () => {
+  const day = 86_400_000;
+  const daily = Array.from({ length: 4 }, (_, index) => ({
+    time: index * day,
+    open: 100,
+    high: 110,
+    low: 90,
+    close: 105,
+    volume: 1,
+    closeTime: (index + 1) * day - 1,
+  }));
+  daily[3].closeTime -= 1_000;
+  const matched = Engine.selectBenchmarkCandles(daily, day, 3 * day - 1);
+  assert.deepEqual(
+    matched.map((candle) => candle.time),
+    [day, 2 * day],
+  );
+  assert.deepEqual(Engine.selectBenchmarkCandles(daily, day + 1, 3 * day - 1), [daily[2]]);
+});

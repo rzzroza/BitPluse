@@ -39,6 +39,58 @@
       return index >= 0 && states[index] === true;
     }
 
+    function selectBenchmarkCandles(candles, actualStart, actualEnd) {
+      const duration = TF_MS['1d'];
+      if (
+        !Array.isArray(candles) ||
+        !Number.isFinite(actualStart) ||
+        !Number.isFinite(actualEnd) ||
+        actualEnd < actualStart
+      )
+        return [];
+      return candles.filter(
+        (candle) =>
+          Number.isFinite(candle?.time) &&
+          Number.isFinite(candle?.closeTime) &&
+          candle.time % duration === 0 &&
+          candle.closeTime - candle.time >= duration - 1 &&
+          candle.time >= actualStart &&
+          candle.closeTime <= actualEnd,
+      );
+    }
+
+    function calculateBuyAndHold(candles, parameters) {
+      if (!Array.isArray(candles) || candles.length < 2) return null;
+      const first = candles[0];
+      const last = candles.at(-1);
+      const capital = Number(parameters?.capital);
+      const fee = Number(parameters?.fee) / 100;
+      const slippage = Number(parameters?.slippage) / 100;
+      if (
+        ![first?.open, last?.close, capital, fee, slippage].every(Number.isFinite) ||
+        first.open <= 0 ||
+        last.close <= 0 ||
+        capital <= 0 ||
+        fee < 0 ||
+        fee > 0.05 ||
+        slippage < 0 ||
+        slippage > 0.05
+      )
+        return null;
+      const quantity = capital / (first.open * (1 + slippage) * (1 + fee));
+      const final = quantity * last.close * (1 - slippage) * (1 - fee);
+      if (!Number.isFinite(final)) return null;
+      return Object.freeze({
+        symbol: 'BTC/USDT',
+        quantity,
+        initialCapital: capital,
+        final,
+        returnPct: (final / capital - 1) * 100,
+        startTime: first.time,
+        endTime: last.closeTime ?? last.time,
+      });
+    }
+
     function runBacktest(
       signalCandles,
       confirmCandles,
@@ -48,6 +100,7 @@
       parameters,
       signalTF,
       confirmTF,
+      benchmarkCandles = null,
     ) {
       if (!Strategy || !BacktestReport) throw new Error('Mesin indikator/backtest tidak tersedia.');
       const signals = Strategy.calculateSignals(signalCandles, strategy, config);
@@ -125,14 +178,12 @@
         if (peak > 0) maxDrawdown = Math.max(maxDrawdown, (peak - cash) / peak);
       }
 
-      const first = signalCandles[windowStart];
-      const last = signalCandles.at(-1);
-      const buyAndHoldQuantity = parameters.capital / (first.open * (1 + slippage) * (1 + fee));
-      const buyAndHoldFinal = buyAndHoldQuantity * last.close * (1 - slippage) * (1 - fee);
+      const benchmark = calculateBuyAndHold(benchmarkCandles, parameters);
       return {
         final: cash,
         returnPct: (cash / parameters.capital - 1) * 100,
-        buyHoldPct: (buyAndHoldFinal / parameters.capital - 1) * 100,
+        buyHoldPct: benchmark?.returnPct ?? null,
+        benchmark,
         maxDrawdownPct: maxDrawdown * 100,
         trades: tradeLog.length,
         tradeLog,
@@ -142,6 +193,12 @@
       };
     }
 
-    return Object.freeze({ confirmationIndex, isConfirmed, runBacktest });
+    return Object.freeze({
+      confirmationIndex,
+      isConfirmed,
+      selectBenchmarkCandles,
+      calculateBuyAndHold,
+      runBacktest,
+    });
   },
 );

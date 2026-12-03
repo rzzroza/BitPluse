@@ -6,6 +6,7 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
 const html = readFileSync(join(__dirname, '..', 'index.html'), 'utf8');
+const app = readFileSync(join(__dirname, '..', 'src', 'app.js'), 'utf8');
 const voidTags = new Set([
   'area',
   'base',
@@ -43,6 +44,12 @@ function ancestryForId(targetId) {
   }
   return null;
 }
+
+test('market snapshot loads automatically without a manual refresh control', () => {
+  assert.equal(ancestryForId('refresh-markets'), null);
+  assert.doesNotMatch(app, /refresh-markets/);
+  assert.match(app, /^\s+loadMarkets\(\);\s*$/m);
+});
 
 test('shared Futures/Spot backtest button stays inside the form and outside mode-specific wrappers', () => {
   const button = ancestryForId('run-button');

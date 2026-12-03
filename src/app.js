@@ -22,6 +22,8 @@
   const MAX_HISTORY_CANDLES = 200_000;
   const MAX_CANDLE_REQUESTS_PER_RANGE = 500;
   const MAX_CANDLE_REQUESTS_PER_RUN = 500;
+  const STRATEGY_REQUEST_RESERVE = 20;
+  const DAY_MS = 86_400_000;
   const REQUEST_GAP_MS = 100;
   const DEFAULT_RETRY_AFTER_MS = 60_000;
   const MAX_RETRY_AFTER_MS = 3 * 24 * 60 * 60 * 1000;
@@ -30,7 +32,6 @@
     stamp: $('#as-of'),
     body: $('#universe-body'),
     note: $('#refresh-note'),
-    refresh: $('#refresh-markets'),
     count: $('#pair-count'),
     pair: $('#pair-select'),
     family: $('#strategy-family'),
@@ -151,10 +152,6 @@
   function setMarketState(state, message) {
     els.body.setAttribute('aria-busy', state === 'loading' ? 'true' : 'false');
     els.note.setAttribute('aria-busy', state === 'loading' ? 'true' : 'false');
-    if (els.refresh) {
-      els.refresh.disabled = state === 'loading';
-      els.refresh.textContent = state === 'loading' ? 'Memuat…' : 'Perbarui';
-    }
     els.note.textContent = message;
   }
   function showTableMessage(title, detail = '') {
@@ -789,6 +786,7 @@
     signalTF,
     confirmTF,
     requestedStart,
+    benchmarkWarning = '',
   ) {
     const strategyName = selectedStrategyLabel();
     const tested = signalCandles.slice(windowStart);
@@ -797,7 +795,8 @@
     const requestedDate = new Date(requestedStart).toLocaleString('id-ID');
     const adjusted = tested[0].time > requestedStart;
     const rClass = result.returnPct >= 0 ? 'positive' : 'negative';
-    const bClass = result.buyHoldPct >= 0 ? 'positive' : 'negative';
+    const benchmark = result.benchmark;
+    const bClass = benchmark ? (benchmark.returnPct >= 0 ? 'positive' : 'negative') : '';
     els.period.textContent = `${firstDate} — ${lastDate} · ${tested.length.toLocaleString('id-ID')} candle ${labelTF(signalTF)} / konfirmasi ${labelTF(confirmTF)}${adjusted ? ' · awal disesuaikan' : ''}`;
     const stats = result.tradeStats;
     const money = (value) =>
@@ -875,7 +874,10 @@
           `<div><span>${label}</span><b>${value}</b><small>${note}</small></div>`,
       )
       .join('');
-    els.results.innerHTML = `<div class="metric-grid"><div><span>RETURN BERSIH</span><b class="${rClass}">${result.returnPct >= 0 ? '+' : ''}${result.returnPct.toFixed(2)}%</b><small>${formatUSDT(result.final)} USDT akhir</small></div><div><span>MAX DRAWDOWN</span><b class="negative">-${result.maxDrawdownPct.toFixed(2)}%</b><small>peak-to-trough</small></div><div><span>TRADE SELESAI</span><b>${result.trades}</b><small>round-trip</small></div><div><span>BUY &amp; HOLD</span><b class="${bClass}">${result.buyHoldPct >= 0 ? '+' : ''}${result.buyHoldPct.toFixed(2)}%</b><small>periode dan biaya sama</small></div></div><div class="chart-wrap">${makeEquityChart(result.equity, els.pair.value)}</div><p class="chart-text">Ekuitas: ${formatUSDT(parameters.capital)} → ${formatUSDT(result.final)} USDT. ${result.equity.length.toLocaleString('id-ID')} observasi; grafik diringkas untuk tampilan.</p><p class="chart-text">Periode diminta: ${parameters.years} tahun sejak ${escapeHTML(requestedDate)}. Periode aktual: ${escapeHTML(firstDate)}–${escapeHTML(lastDate)}.${adjusted ? ` Awal digeser ke ${escapeHTML(firstDate)} karena data/warm-up sebelumnya tidak tersedia.` : ''}</p><section class="report-section" aria-labelledby="trade-stats-title"><div class="report-heading"><h3 id="trade-stats-title">Statistik transaksi</h3><span>${result.trades.toLocaleString('id-ID')} trade · net setelah fee/slippage</span></div><div class="report-metrics">${statsCards}</div></section><section class="report-section" aria-labelledby="daily-title"><div class="report-heading"><h3 id="daily-title">Performa harian</h3><span>${result.daily.length.toLocaleString('id-ID')} hari · tanggal UTC</span></div><p class="report-meta">Perubahan ekuitas harian mencakup posisi terbuka mark-to-market; P&amp;L realized menjumlahkan trade yang ditutup pada tanggal tersebut. Hari pertama dibandingkan dengan modal awal.</p><div class="report-scroll" role="region" aria-label="Tabel performa harian, geser horizontal untuk kolom lainnya" tabindex="0"><table class="report-table"><caption class="sr-only">Performa harian dalam UTC, termasuk trade ditutup, realized P&amp;L, perubahan ekuitas, dan persentase.</caption><thead><tr><th scope="col">Tanggal UTC</th><th scope="col" class="number-cell">Trade tutup</th><th scope="col" class="number-cell">Realized P&amp;L</th><th scope="col" class="number-cell">Perubahan ekuitas</th><th scope="col" class="number-cell">Ekuitas %</th></tr></thead><tbody>${dailyRows || '<tr><td colspan="5">Belum ada observasi harian.</td></tr>'}</tbody></table></div></section><section class="report-section" aria-labelledby="journal-title"><div class="report-heading"><h3 id="journal-title">Jurnal trade</h3><span>${result.trades.toLocaleString('id-ID')} total · terbaru di atas</span></div><p class="report-meta">Harga fill sudah memasukkan slippage. P&amp;L dan return bersih memasukkan fee kedua sisi. Waktu jurnal ditampilkan dalam UTC.</p><div class="report-scroll" role="region" aria-label="Jurnal transaksi, geser horizontal untuk kolom lainnya" tabindex="0"><table class="report-table"><caption class="sr-only">Jurnal transaksi dengan waktu, harga fill, P&amp;L bersih, return, durasi, dan alasan keluar.</caption><thead><tr><th scope="col">Masuk UTC</th><th scope="col">Keluar UTC</th><th scope="col" class="number-cell">Harga masuk</th><th scope="col" class="number-cell">Harga keluar</th><th scope="col" class="number-cell">P&amp;L net</th><th scope="col" class="number-cell">Return</th><th scope="col">Durasi</th><th scope="col">Alasan keluar</th></tr></thead><tbody>${tradeRows || '<tr><td colspan="8">Tidak ada trade selesai pada periode ini.</td></tr>'}</tbody></table></div>${result.trades > maxRows ? `<p class="report-meta">Menampilkan ${maxRows} dari ${result.trades.toLocaleString('id-ID')} trade terbaru; seluruh transaksi tetap dihitung dalam metrik.</p>` : ''}</section><p class="result-source">Strategi ${currentFamily().toUpperCase()}: ${escapeHTML(strategyName)}. Sumber candle: ${escapeHTML(sources.signal.source)} (${labelTF(signalTF)}) dan ${escapeHTML(sources.confirm.source)} (${labelTF(confirmTF)}); diambil ${new Date(sources.signal.fetchedAt).toLocaleString('id-ID')}. Candle lengkap, ${firstDate}–${lastDate}. Sinyal pada close diuji pada open candle berikutnya. Fee ${parameters.fee}% dan slippage ${parameters.slippage}% per sisi. Buy &amp; hold memakai rentang dan biaya sama. Universe top-50 terkini menimbulkan survivorship bias.</p>`;
+    const benchmarkText = benchmark
+      ? `BTC/USDT Spot · beli sekali pada open UTC ${new Date(benchmark.startTime).toLocaleDateString('id-ID', { timeZone: 'UTC' })}, tahan hingga close UTC ${new Date(benchmark.endTime).toLocaleDateString('id-ID', { timeZone: 'UTC' })}; nilai akhir ${formatUSDT(benchmark.final)} USDT.`
+      : `Benchmark BTC/USDT tidak tersedia${benchmarkWarning ? `: ${escapeHTML(benchmarkWarning)}` : ' karena belum ada dua candle harian UTC lengkap yang sebanding'}.`;
+    els.results.innerHTML = `<div class="metric-grid"><div><span>RETURN BERSIH</span><b class="${rClass}">${result.returnPct >= 0 ? '+' : ''}${result.returnPct.toFixed(2)}%</b><small>${formatUSDT(result.final)} USDT akhir</small></div><div><span>MAX DRAWDOWN</span><b class="negative">-${result.maxDrawdownPct.toFixed(2)}%</b><small>peak-to-trough</small></div><div><span>TRADE SELESAI</span><b>${result.trades}</b><small>round-trip</small></div><div><span>BTC/USDT · BELI SEKALI</span><b class="${bClass}">${benchmark ? `${benchmark.returnPct >= 0 ? '+' : ''}${benchmark.returnPct.toFixed(2)}%` : '—'}</b><small>${benchmark ? `${formatUSDT(benchmark.final)} USDT akhir` : 'data pembanding tidak tersedia'}</small></div></div><div class="chart-wrap">${makeEquityChart(result.equity, els.pair.value)}</div><p class="chart-text">Ekuitas: ${formatUSDT(parameters.capital)} → ${formatUSDT(result.final)} USDT. ${result.equity.length.toLocaleString('id-ID')} observasi; grafik diringkas untuk tampilan.</p><p class="chart-text">Periode diminta: ${parameters.years} tahun sejak ${escapeHTML(requestedDate)}. Periode aktual: ${escapeHTML(firstDate)}–${escapeHTML(lastDate)}.${adjusted ? ` Awal digeser ke ${escapeHTML(firstDate)} karena data/warm-up sebelumnya tidak tersedia.` : ''}</p><p class="chart-text">${benchmarkText} BTC memakai candle harian UTC; rentang benchmark diselaraskan penuh dan dapat sedikit lebih pendek dari periode strategi. Biaya entry dan penilaian akhir mengikuti fee/slippage input.</p><section class="report-section" aria-labelledby="trade-stats-title"><div class="report-heading"><h3 id="trade-stats-title">Statistik transaksi</h3><span>${result.trades.toLocaleString('id-ID')} trade · net setelah fee/slippage</span></div><div class="report-metrics">${statsCards}</div></section><section class="report-section" aria-labelledby="daily-title"><div class="report-heading"><h3 id="daily-title">Performa harian</h3><span>${result.daily.length.toLocaleString('id-ID')} hari · tanggal UTC</span></div><p class="report-meta">Perubahan ekuitas harian mencakup posisi terbuka mark-to-market; P&amp;L realized menjumlahkan trade yang ditutup pada tanggal tersebut. Hari pertama dibandingkan dengan modal awal.</p><div class="report-scroll" role="region" aria-label="Tabel performa harian, geser horizontal untuk kolom lainnya" tabindex="0"><table class="report-table"><caption class="sr-only">Performa harian dalam UTC, termasuk trade ditutup, realized P&amp;L, perubahan ekuitas, dan persentase.</caption><thead><tr><th scope="col">Tanggal UTC</th><th scope="col" class="number-cell">Trade tutup</th><th scope="col" class="number-cell">Realized P&amp;L</th><th scope="col" class="number-cell">Perubahan ekuitas</th><th scope="col" class="number-cell">Ekuitas %</th></tr></thead><tbody>${dailyRows || '<tr><td colspan="5">Belum ada observasi harian.</td></tr>'}</tbody></table></div></section><section class="report-section" aria-labelledby="journal-title"><div class="report-heading"><h3 id="journal-title">Jurnal trade</h3><span>${result.trades.toLocaleString('id-ID')} total · terbaru di atas</span></div><p class="report-meta">Harga fill sudah memasukkan slippage. P&amp;L dan return bersih memasukkan fee kedua sisi. Waktu jurnal ditampilkan dalam UTC.</p><div class="report-scroll" role="region" aria-label="Jurnal transaksi, geser horizontal untuk kolom lainnya" tabindex="0"><table class="report-table"><caption class="sr-only">Jurnal transaksi dengan waktu, harga fill, P&amp;L bersih, return, durasi, dan alasan keluar.</caption><thead><tr><th scope="col">Masuk UTC</th><th scope="col">Keluar UTC</th><th scope="col" class="number-cell">Harga masuk</th><th scope="col" class="number-cell">Harga keluar</th><th scope="col" class="number-cell">P&amp;L net</th><th scope="col" class="number-cell">Return</th><th scope="col">Durasi</th><th scope="col">Alasan keluar</th></tr></thead><tbody>${tradeRows || '<tr><td colspan="8">Tidak ada trade selesai pada periode ini.</td></tr>'}</tbody></table></div>${result.trades > maxRows ? `<p class="report-meta">Menampilkan ${maxRows} dari ${result.trades.toLocaleString('id-ID')} trade terbaru; seluruh transaksi tetap dihitung dalam metrik.</p>` : ''}</section><p class="result-source">Strategi ${currentFamily().toUpperCase()}: ${escapeHTML(strategyName)}. Sumber candle strategi: ${escapeHTML(sources.signal.source)} (${labelTF(signalTF)}) dan ${escapeHTML(sources.confirm.source)} (${labelTF(confirmTF)}); diambil ${new Date(sources.signal.fetchedAt).toLocaleString('id-ID')}. ${benchmarkText} Sinyal pada close diuji pada open candle berikutnya. Fee ${parameters.fee}% dan slippage ${parameters.slippage}% per sisi. Universe top-50 terkini menimbulkan survivorship bias.</p>`;
   }
   function showBacktestError(message) {
     els.results.innerHTML = `<div class="result-error" role="alert">Backtest tidak tersedia: ${escapeHTML(message)}</div>`;
@@ -905,7 +907,10 @@
       const signalBounds = periodBounds(parameters.years, signalTF, warmup);
       const confirmBounds = periodBounds(parameters.years, confirmTF, warmup);
       let completedPages = 0;
-      const requestBudget = { count: 0, limit: MAX_CANDLE_REQUESTS_PER_RUN };
+      const requestBudget = {
+        count: 0,
+        limit: MAX_CANDLE_REQUESTS_PER_RUN - STRATEGY_REQUEST_RESERVE,
+      };
       const onPage = () => {
         completedPages += 1;
         els.run.textContent = `Mengambil data · ${completedPages} request`;
@@ -945,6 +950,38 @@
         throw new Error(
           `Histori MEXC yang tersedia belum menyediakan warm-up ${warmup} bar pada timeframe sinyal dan konfirmasi, serta minimal dua candle yang dapat diuji.`,
         );
+      let benchmarkCandles = null;
+      let benchmarkWarning = '';
+      let benchmarkData = null;
+      try {
+        const actualStart = signalCandles[windowStart].time;
+        const actualEnd = signalCandles.at(-1).closeTime;
+        requestBudget.limit = Math.min(
+          MAX_CANDLE_REQUESTS_PER_RUN,
+          requestBudget.count + STRATEGY_REQUEST_RESERVE,
+        );
+        benchmarkData = await loadCandleRange(
+          'BTCUSDT',
+          '1d',
+          Math.floor(actualStart / DAY_MS) * DAY_MS,
+          actualEnd,
+          () => {},
+          requestBudget,
+        );
+        assertValidCandles(benchmarkData.candles, '1d', 'benchmark BTC/USDT');
+        benchmarkCandles = BacktestEngine.selectBenchmarkCandles(
+          benchmarkData.candles,
+          actualStart,
+          actualEnd,
+        );
+        if (benchmarkCandles.length < 2) {
+          benchmarkCandles = null;
+          benchmarkWarning =
+            'rentang yang sama belum mencakup dua candle BTC harian UTC yang lengkap';
+        }
+      } catch (error) {
+        benchmarkWarning = apiFailureMessage(error);
+      }
       const result = BacktestEngine.runBacktest(
         signalCandles,
         confirmCandles,
@@ -954,6 +991,7 @@
         parameters,
         signalTF,
         confirmTF,
+        benchmarkCandles,
       );
       renderBacktest(
         result,
@@ -964,11 +1002,15 @@
         signalTF,
         confirmTF,
         signalBounds.backtestStart,
+        benchmarkWarning,
       );
       const actualFirst = new Date(signalCandles[windowStart].time).toLocaleString('id-ID');
       const actualLast = new Date(signalCandles.at(-1).time).toLocaleString('id-ID');
       const adjusted = signalCandles[windowStart].time > signalBounds.backtestStart;
-      const pagesUsed = signalData.requests + (signalTF === confirmTF ? 0 : confirmData.requests);
+      const pagesUsed =
+        signalData.requests +
+        (signalTF === confirmTF ? 0 : confirmData.requests) +
+        (benchmarkData?.requests || 0);
       els.signal.textContent = `${els.pair.value}: backtest selesai. Periode diminta ${parameters.years} tahun; data aktual ${actualFirst}–${actualLast}${adjusted ? ' (awal disesuaikan ke histori tersedia)' : ''}. ${pagesUsed} halaman data; riset historis.`;
     } catch (error) {
       const message = apiFailureMessage(error);
@@ -1068,7 +1110,6 @@
       els.signal.textContent = 'Pilih pasangan untuk menampilkan sinyal.';
     }
   });
-  els.refresh?.addEventListener('click', loadMarkets);
   els.strategy.addEventListener('change', () => {
     persistInput('strategy', els.strategy.value);
     renderStrategyParams();

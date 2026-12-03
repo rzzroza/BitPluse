@@ -353,23 +353,6 @@ a {
   font-size: 12px;
   font-weight: 500;
 }
-.refresh-button {
-  min-height: 32px;
-  padding: 0 9px;
-  border: 1px solid var(--line-strong);
-  background: transparent;
-  color: var(--ink);
-  font-size: 10px;
-  cursor: pointer;
-}
-.refresh-button span {
-  margin-right: 4px;
-  font-size: 13px;
-}
-.refresh-button:disabled {
-  color: var(--muted);
-  cursor: not-allowed;
-}
 .status-note {
   min-height: 26px;
   margin: 0;
@@ -907,15 +890,8 @@ a {
     max-width: 230px;
     line-height: 1.45;
   }
-  .table-actions {
-    gap: 9px;
-  }
   .universe-count {
     font-size: 8px;
-  }
-  .refresh-button {
-    min-height: 34px;
-    font-size: 9px;
   }
   .table-scroll {
     max-height: 390px;
@@ -1039,9 +1015,6 @@ a {
 .select-pair:focus-visible {
   border-color: var(--green);
   color: var(--green);
-}
-.refresh-button:disabled {
-  opacity: 0.55;
 }
 .strategy-params {
   display: grid;
@@ -1852,5 +1825,18 @@ a {
 @media (prefers-reduced-motion: reduce) {
   .ai-refresh {
     transition: none;
+  }
+}
+
+/* Safe-area spacing for edge-to-edge mobile viewports. */
+@media (max-width: 600px) {
+  .sidebar {
+    padding-top: calc(10px + env(safe-area-inset-top, 0px));
+  }
+  .page-footer {
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  .toast {
+    bottom: max(18px, calc(10px + env(safe-area-inset-bottom, 0px)));
   }
 }

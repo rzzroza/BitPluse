@@ -16,5 +16,5 @@
 
 - [x] Jalankan `npm run format:check`, `npm test`, dan `npm run build` setelah seluruh perubahan.
 - [x] Periksa hasil `dist/` dan smoke-test `/`, `/trading`, serta `/api/mexc` melalui preview lokal.
-- [ ] Tinjau `git diff`, status working tree, atribusi commit, lalu push ke GitHub.
+- [x] Tinjau `git diff`, status working tree, atribusi commit, lalu push ke GitHub.
 - [ ] Verifikasi deployment Vercel secara terpisah sebelum menyatakan deployment berhasil; jangan mengubah firewall tanpa alasan/izin.

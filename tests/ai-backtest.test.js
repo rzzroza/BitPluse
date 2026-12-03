@@ -22,7 +22,13 @@ function makeSnapshot(overrides = {}) {
       testStart: '2021-01-01T00:00:00.000Z',
       testEnd: '2026-03-01T00:00:00.000Z',
     },
-    search: { stage: 'double', trialsTested: 240, candidatesInStage: 80, seed: 'fixed-2026-01' },
+    search: {
+      stage: 'double',
+      trialsTested: 240,
+      candidatesInStage: 80,
+      seed: 'fixed-2026-01',
+      availableIndicators: 72,
+    },
     leaderboard: [
       {
         rank: 1,
@@ -73,6 +79,13 @@ test('sanitizes public snapshot and only keeps whitelisted summary fields', () =
   assert.equal(safe.privateCheckpoint, undefined);
   assert.equal(safe.leaderboard[0].secret, undefined);
   assert.equal(safe.coverage.historyYears, 5.2);
+  assert.equal(safe.search.availableIndicators, 72);
+  assert.equal(
+    validateSnapshot(
+      makeSnapshot({ search: { ...makeSnapshot().search, availableIndicators: 501 } }),
+    ),
+    null,
+  );
 });
 
 test('rejects a leaderboard unless at least five complete years are available', () => {

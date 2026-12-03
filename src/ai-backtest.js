@@ -94,6 +94,7 @@
   const render = (data, isStale) => {
     const updated = date(data.updatedAt, true);
     const history = data.coverage?.historyYears;
+    const availableIndicators = data.search?.availableIndicators;
     const historyValid =
       data.coverage?.complete === true && Number.isFinite(history) && history >= 5;
     const candidate = data.leaderboard[0] || null;
@@ -129,6 +130,12 @@
     setText('ai-overview-updated', updated);
     setText('ai-overview-coverage', historyValid ? `${history.toFixed(1)} TAHUN` : 'BELUM LULUS');
     setText('ai-overview-candidate', candidate ? candidate.name : '—');
+    setText(
+      'ai-indicator-note',
+      Number.isSafeInteger(availableIndicators)
+        ? `${count(availableIndicators)} definisi indikator OHLCV tervalidasi; setiap indikator diuji sekali pada baseline Single sebelum pencarian kombinasi. Funding/OI dan MVRV dikecualikan karena histori input point-in-time belum tersedia.`
+        : 'Katalog mengikuti seluruh definisi indikator OHLCV yang didukung runtime; input eksternal point-in-time yang belum tersedia dikecualikan.',
+    );
     setText('ai-status-title', isStale ? 'Menampilkan ringkasan tersimpan.' : title);
     setText(
       'ai-status-note',

@@ -65,6 +65,10 @@ function validateSnapshot(value) {
     search.trialsTested < 0 ||
     !Number.isSafeInteger(search.candidatesInStage) ||
     search.candidatesInStage < 0 ||
+    (search.availableIndicators !== undefined &&
+      (!Number.isSafeInteger(search.availableIndicators) ||
+        search.availableIndicators < 0 ||
+        search.availableIndicators > 500)) ||
     (search.seed !== null && typeof search.seed !== 'string')
   )
     return null;
@@ -125,6 +129,9 @@ function validateSnapshot(value) {
       trialsTested: search.trialsTested,
       candidatesInStage: search.candidatesInStage,
       seed: search.seed,
+      availableIndicators: Number.isSafeInteger(search.availableIndicators)
+        ? search.availableIndicators
+        : null,
     },
     leaderboard,
     note: typeof value.note === 'string' ? value.note.slice(0, 240) : null,

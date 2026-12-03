@@ -2,10 +2,8 @@
 
 (() => {
   const endpoint = '/api/ai-backtest';
-  const refreshButton = document.getElementById('ai-refresh');
   const stageOrder = ['single', 'double', 'triple'];
   const PAGE_SIZE = 50;
-  let lastRequestAt = 0;
   let inFlight = false;
   let currentData = null;
   let pageIndex = 0;
@@ -265,24 +263,14 @@
     setText('ai-status-title', 'Snapshot sementara tidak dapat dibaca.');
     setText(
       'ai-status-note',
-      'Coba perbarui beberapa saat lagi. Tidak ada data performa yang dibuat atau diperkirakan.',
+      'Periksa koneksi lalu buka kembali halaman untuk mengambil snapshot terbaru. Tidak ada data performa yang dibuat atau diperkirakan.',
     );
     setText('ai-cycle-chip', 'KONEKSI GAGAL');
-    setEmpty('Ringkasan belum dapat dimuat.', 'Periksa koneksi lalu gunakan Perbarui ringkasan.');
+    setEmpty('Ringkasan belum dapat dimuat.', 'Periksa koneksi lalu buka kembali halaman.');
   };
-  const load = async (manual = false) => {
+  const load = async () => {
     if (inFlight) return;
-    if (manual && Date.now() - lastRequestAt < 4_000) {
-      setText('ai-status-note', 'Tunggu beberapa detik sebelum meminta snapshot lagi.');
-      return;
-    }
     inFlight = true;
-    lastRequestAt = Date.now();
-    if (refreshButton) {
-      refreshButton.disabled = true;
-      refreshButton.setAttribute('aria-busy', 'true');
-      refreshButton.textContent = 'Memuat…';
-    }
     try {
       const response = await fetch(endpoint, {
         method: 'GET',
@@ -302,11 +290,6 @@
       renderFailure();
     } finally {
       inFlight = false;
-      if (refreshButton) {
-        refreshButton.disabled = false;
-        refreshButton.removeAttribute('aria-busy');
-        refreshButton.textContent = 'Perbarui ringkasan';
-      }
     }
   };
   for (const id of ['ai-market-filter', 'ai-pair-filter', 'ai-timeframe-filter'])
@@ -322,6 +305,5 @@
     pageIndex += 1;
     renderLeaderboard();
   });
-  if (refreshButton) refreshButton.addEventListener('click', () => load(true));
-  load(false);
+  load();
 })();

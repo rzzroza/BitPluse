@@ -453,6 +453,9 @@ test('market, pair, and timeframe filters plus metadata are available and use va
   const fs = require('node:fs');
   const page = fs.readFileSync(require.resolve('../ai-backtest.html'), 'utf8');
   const script = fs.readFileSync(require.resolve('../src/ai-backtest.js'), 'utf8');
+  assert.doesNotMatch(page, /id="ai-refresh"/);
+  assert.doesNotMatch(script, /ai-refresh|Perbarui ringkasan/);
+  assert.match(script, /^\s+load\(\);\s*$/m);
   assert.match(page, /id="ai-market-filter"/);
   assert.match(page, /id="ai-pair-filter"/);
   assert.match(page, /id="ai-timeframe-filter"/);

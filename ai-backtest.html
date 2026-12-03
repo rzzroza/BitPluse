@@ -192,10 +192,11 @@
             <div>
               <h2 id="ai-method-title">Eksplorasi, bukan janji profit</h2>
               <p>
-                Peringkat adalah kandidat terbaik sejauh ini, bukan strategi optimal atau
-                rekomendasi. Seleksi berulang dapat overfit; hasil historis tidak menjamin hasil
-                mendatang. Biaya, slippage, benchmark buy-and-hold, periode out-of-sample, dan
-                kualitas data harus terlihat bersama skor. Tidak ada trading nyata.
+                Peringkat memakai return bersih in-sample dikurangi 0,5×max drawdown; kandidat
+                mensyaratkan ≥8 trade total, ≥4 in-sample, dan ≥2 out-of-sample. OOS hanya
+                diagnostik dan bukan holdout murni karena periode itu dipantau berulang. Model
+                biaya: fee 0,10% + slippage 0,05% per sisi; benchmark buy-and-hold memakai biaya
+                sama. Kandidat historis bukan rekomendasi atau jaminan hasil. Tanpa trading nyata.
               </p>
             </div>
             <span class="method-frequency">5Y+ · HISTORIS</span>

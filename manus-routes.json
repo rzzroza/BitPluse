@@ -1,1 +1,6 @@
-{"routes":[{"path":"/","title":"BitPulse — MEXC Research Desk"}]}
+{
+  "routes": [
+    { "path": "/", "title": "BitPulse — Dashboard Paper Trading" },
+    { "path": "/ai-backtest", "title": "BitPulse — AI Backtest" }
+  ]
+}

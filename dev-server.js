@@ -3,6 +3,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const mexc = require('./api/mexc');
+const aiBacktest = require('./api/ai-backtest');
 const root = __dirname;
 const port = Number(process.env.PORT || 3000);
 const types = {
@@ -15,6 +16,8 @@ const types = {
 http
   .createServer((req, res) => {
     if (req.url.startsWith('/api/mexc')) return mexc(req, res);
+    if (new URL(req.url, 'http://localhost').pathname === '/api/ai-backtest')
+      return aiBacktest(req, res);
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { Allow: 'GET, HEAD' });
       return res.end('Method not allowed');
@@ -25,7 +28,9 @@ http
         ? 'index.html'
         : pathname === '/trading'
           ? 'trading.html'
-          : pathname.replace(/^\/+/, '');
+          : pathname === '/ai-backtest'
+            ? 'ai-backtest.html'
+            : pathname.replace(/^\/+/, '');
     const candidates = [path.resolve(root, relative), path.resolve(root, 'src', relative)];
     if (candidates.some((target) => !target.startsWith(root + path.sep))) {
       res.writeHead(403);

@@ -17,9 +17,9 @@ function bars(n = 350) {
     };
   });
 }
-test('catalog contains exactly 10 new Singles and 22 Doubles without replacing prior API', () => {
-  assert.equal(api.singleDefinitions.length, 10);
-  assert.equal(api.doubleDefinitions.length, 22);
+test('catalog contains 20 extension Singles and 38 Doubles without replacing prior API', () => {
+  assert.equal(api.singleDefinitions.length, 20);
+  assert.equal(api.doubleDefinitions.length, 38);
   assert.equal(api.getDefinition('ema'), base.getDefinition('ema'));
   assert.equal(api.singleDefinitions.filter((x) => !x.supported).length, 2);
 });
@@ -221,4 +221,63 @@ test('weekly moving averages are prefix-invariant and never use an unfinished UT
   const blocked = api.calculateSignals(intraday, 'd-200-week-ma');
   assert.ok(blocked.reason);
   assert.ok(blocked.line.every(Number.isNaN));
+});
+
+test('new trend formulas return causal numeric series and use explicit warm-up', () => {
+  const c = Array.from({ length: 180 }, (_, i) => {
+    const close = 100 + i;
+    return {
+      time: Date.UTC(2020, 0, 1) + i * 86400000,
+      open: close,
+      high: close + 1,
+      low: close - 1,
+      close,
+      volume: 100,
+    };
+  });
+  const get = (id) => api.calculateSignals(c, id, api.getDefaultConfig(id));
+  const vortex = get('s-vortex');
+  assert.equal(vortex.plus[14], 1.5);
+  assert.equal(vortex.minus[14], 0.5);
+  assert.ok(Number.isFinite(get('s-choppiness').choppiness[13]));
+  assert.ok(Number.isFinite(get('s-chandelier').longStop[21]));
+  assert.ok(Number.isFinite(get('s-chande-kroll').longStop[18]));
+  assert.ok(Number.isFinite(get('s-ut-bot').trailingStop[9]));
+  assert.ok(Number.isFinite(get('s-alligator').jaw[12]));
+  assert.ok(Number.isFinite(get('s-stc').stc[70]));
+  assert.ok(Number.isFinite(get('s-elder-impulse').macdHistogram[35]));
+  const ha = get('s-heikin-ashi');
+  assert.equal(ha.haClose[0], (c[0].open + c[0].high + c[0].low + c[0].close) / 4);
+  assert.equal(ha.haOpen[0], (c[0].open + c[0].close) / 2);
+  assert.equal(get('s-efficiency-ratio').efficiencyRatio[10], 1);
+  assert.ok(Number.isFinite(get('d-aroon').aroonUp[13]));
+});
+
+test('new trend indicators expose one implementation for Single and Double and ignore future suffix', () => {
+  const input = bars(260),
+    future = bars(300);
+  future.splice(0, input.length, ...input);
+  future[260] = { ...future[260], high: 1e9, close: 1e9 };
+  for (const name of [
+    'vortex',
+    'choppiness',
+    'chandelier',
+    'chande-kroll',
+    'ut-bot',
+    'alligator',
+    'stc',
+    'elder-impulse',
+    'heikin-ashi',
+    'efficiency-ratio',
+  ]) {
+    const singleId = `s-${name}`,
+      doubleId = `d-${name}`,
+      config = api.getDefaultConfig(singleId),
+      single = api.calculateSignals(input, singleId, config),
+      double = api.calculateSignals(input, doubleId, api.getDefaultConfig(doubleId)),
+      extended = api.calculateSignals(future, singleId, config);
+    assert.deepEqual(single.bullish, double.bullish, `${name} Single/Double parity`);
+    for (const key of ['enter', 'exit', 'bullish'])
+      assert.deepEqual(extended[key].slice(0, input.length), single[key], `${name} ${key} prefix`);
+  }
 });

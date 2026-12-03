@@ -69,6 +69,81 @@
     ]),
     S('williams-r', 'Williams %R', 'Rolling range oscillator.', [fld('period', 14, 2, 200)]),
     S('roc', 'Rate of Change', 'ROC percent.', [fld('period', 12, 1, 200)]),
+    S(
+      'vortex',
+      'Vortex Indicator',
+      'VI+ > VI−; rolling VM sums divided by rolling true-range sum.',
+      [fld('period', 14, 2, 200)],
+    ),
+    S(
+      'choppiness',
+      'Choppiness Index',
+      'Regime filter: CHOP < 38.2 and close above SMA20; exit when either condition fails.',
+      [fld('period', 14, 2, 200)],
+    ),
+    S(
+      'chandelier',
+      'Chandelier Exit',
+      'Long regime above prior-compatible HH22 − 3 × Wilder ATR22; bearish on close crossing below stop.',
+      [fld('period', 22, 2, 200), fld('multiplier', 3, 0.5, 10, 0.1)],
+    ),
+    S(
+      'chande-kroll',
+      'Chande Kroll Stop',
+      'Close above rolling long stop; parameters ATR 10, multiplier 1, stop window 9.',
+      [
+        fld('atr-period', 10, 2, 100),
+        fld('atr-multiplier', 1, 0.1, 10, 0.1),
+        fld('stop-period', 9, 2, 100),
+      ],
+    ),
+    S('ut-bot', 'UT Bot Alerts', 'Close crossover of causal ATR trailing stop; bar-close only.', [
+      fld('key-value', 1.5, 1, 2, 0.1),
+      fld('atr-period', 10, 2, 100),
+    ]),
+    S(
+      'alligator',
+      'Williams Alligator',
+      'SMMA lips > teeth > jaw; display shifts are not applied to signal data.',
+      [
+        fld('jaw-period', 13, 2, 100),
+        fld('teeth-period', 8, 2, 100),
+        fld('lips-period', 5, 2, 100),
+      ],
+    ),
+    S(
+      'stc',
+      'Schaff Trend Cycle',
+      'EMA MACD stochastic cycle; bullish on causal cross above 25, bearish below 25.',
+      [
+        fld('fast-period', 23, 2, 100),
+        fld('slow-period', 50, 3, 200),
+        fld('cycle-period', 10, 2, 100),
+        fld('threshold', 25, 1, 49),
+      ],
+    ),
+    S(
+      'elder-impulse',
+      'Elder Impulse System',
+      'Bullish when EMA13 and MACD histogram 12/26/9 both rise; bearish when both fall.',
+      [
+        fld('ema-period', 13, 2, 100),
+        fld('macd-fast', 12, 2, 100),
+        fld('macd-slow', 26, 3, 200),
+        fld('macd-signal', 9, 2, 100),
+      ],
+    ),
+    S(
+      'heikin-ashi',
+      'Heikin-Ashi',
+      'Synthetic candle direction from causal recursive HA open and current completed OHLC; never used as fill price.',
+    ),
+    S(
+      'efficiency-ratio',
+      'Kaufman Efficiency Ratio',
+      'Directional regime when signed price change agrees with direction and unsigned ER meets threshold.',
+      [fld('period', 10, 2, 100), fld('threshold', 0.3, 0, 1, 0.05)],
+    ),
   ];
   const trendSpecs = [
     ['ema-200', 'EMA 200', 'ema', 200],
@@ -93,13 +168,107 @@
     ['200-week-ma', '200-Week SMA', 'weekly-sma', 200],
     ['bull-market-support-band', 'Bull Market Support Band', 'weekly-bmsb', [20, 21]],
     ['linear-regression-channel-100', 'Linear Regression Channel 100', 'lrc', [100, 2]],
+    [
+      'supertrend',
+      'Supertrend',
+      'core',
+      'supertrend',
+      base?.getDefinition?.('supertrend')?.fields || [],
+    ],
+    [
+      'donchian',
+      'Donchian Channel',
+      'core',
+      'donchian',
+      base?.getDefinition?.('donchian')?.fields || [],
+    ],
+    [
+      'ichimoku',
+      'Ichimoku Cloud',
+      'core',
+      'ichimoku',
+      base?.getDefinition?.('ichimoku')?.fields || [],
+    ],
+    ['adx', 'ADX / DMI', 'core', 'adx', base?.getDefinition?.('adx')?.fields || []],
+    ['psar', 'Parabolic SAR', 'core', 'psar', base?.getDefinition?.('psar')?.fields || []],
+    ['aroon', 'Aroon', 'aroon', 14, [fld('period', 14, 2, 200)]],
+    ['vortex', 'Vortex Indicator', 'vortex', 14, [fld('period', 14, 2, 200)]],
+    ['choppiness', 'Choppiness Index', 'choppiness', 14, [fld('period', 14, 2, 200)]],
+    [
+      'chandelier',
+      'Chandelier Exit',
+      'chandelier',
+      22,
+      [fld('period', 22, 2, 200), fld('multiplier', 3, 0.5, 10, 0.1)],
+    ],
+    [
+      'chande-kroll',
+      'Chande Kroll Stop',
+      'chande-kroll',
+      10,
+      [
+        fld('atr-period', 10, 2, 100),
+        fld('atr-multiplier', 1, 0.1, 10, 0.1),
+        fld('stop-period', 9, 2, 100),
+      ],
+    ],
+    [
+      'ut-bot',
+      'UT Bot Alerts',
+      'ut-bot',
+      10,
+      [fld('key-value', 1.5, 1, 2, 0.1), fld('atr-period', 10, 2, 100)],
+    ],
+    [
+      'alligator',
+      'Williams Alligator',
+      'alligator',
+      13,
+      [
+        fld('jaw-period', 13, 2, 100),
+        fld('teeth-period', 8, 2, 100),
+        fld('lips-period', 5, 2, 100),
+      ],
+    ],
+    [
+      'stc',
+      'Schaff Trend Cycle',
+      'stc',
+      23,
+      [
+        fld('fast-period', 23, 2, 100),
+        fld('slow-period', 50, 3, 200),
+        fld('cycle-period', 10, 2, 100),
+        fld('threshold', 25, 1, 49),
+      ],
+    ],
+    [
+      'elder-impulse',
+      'Elder Impulse System',
+      'elder-impulse',
+      26,
+      [
+        fld('ema-period', 13, 2, 100),
+        fld('macd-fast', 12, 2, 100),
+        fld('macd-slow', 26, 3, 200),
+        fld('macd-signal', 9, 2, 100),
+      ],
+    ],
+    ['heikin-ashi', 'Heikin-Ashi', 'heikin-ashi', 1, []],
+    [
+      'efficiency-ratio',
+      'Kaufman Efficiency Ratio',
+      'efficiency-ratio',
+      10,
+      [fld('period', 10, 2, 100), fld('threshold', 0.3, 0, 1, 0.05)],
+    ],
   ];
   const doubleDefinitions = trendSpecs.map(([id, name, type, p]) =>
     D(
       id,
       name,
-      `${name}; causal close cross. LRC entry close breaks upper; exit close falls below center.`,
-      [
+      `${name}; uses completed candles and causal values. Plot-only shifts are not applied.`,
+      trendSpecs.find((item) => item[0] === id)?.[4] || [
         fld('period', Array.isArray(p) ? p[0] || 1 : p || 1, 1, 1000),
         ...(type === 'lrc' ? [fld('deviations', 2, 0.1, 10, 0.1)] : []),
       ],
@@ -141,28 +310,46 @@
   }
   const requiredWarmup = (id, c = {}) => {
     if (!byId[id]) return base?.requiredWarmup?.(id, c) ?? Number.MAX_SAFE_INTEGER;
-    let d = { ...getDefaultConfig(id), ...c };
+    const d = { ...getDefaultConfig(id), ...c };
     if (!byId[id].supported) return Number.MAX_SAFE_INTEGER;
-    return id === 's-fibonacci-retracement'
-      ? d.lookback + 1
-      : id === 's-pivot-points'
-        ? 2
-        : id === 'd-200-week-ma'
-          ? d.period * 7
-          : id === 'd-bull-market-support-band'
-            ? 147
-            : id === 'd-linear-regression-channel-100'
-              ? 100
-              : id === 's-squeeze-momentum'
-                ? d.period * 2
-                : ['s-mfi', 's-williams-r', 's-cci', 's-aroon', 's-roc'].includes(id)
-                  ? (d.period || 14) + 1
-                  : Math.max(
-                      2,
-                      ...byId[id].fields
-                        .filter((f) => f.type !== 'select')
-                        .map((f) => Number(d[f.id]) || 1),
-                    );
+    const spec = trendSpecs.find((item) => `d-${item[0]}` === id);
+    if (spec?.[2] === 'core') return base?.requiredWarmup?.(spec[3], d) ?? 2;
+    if (id === 's-fibonacci-retracement') return d.lookback + 1;
+    if (id === 's-pivot-points') return 2;
+    if (id === 'd-200-week-ma') return d.period * 7;
+    if (id === 'd-bull-market-support-band') return 147;
+    if (id === 'd-linear-regression-channel-100') return d.period;
+    if (id === 's-squeeze-momentum') return d.period * 2;
+    if (
+      [
+        's-mfi',
+        's-williams-r',
+        's-cci',
+        's-aroon',
+        's-roc',
+        'd-aroon',
+        's-vortex',
+        'd-vortex',
+        's-efficiency-ratio',
+        'd-efficiency-ratio',
+      ].includes(id)
+    )
+      return (d.period || 14) + 1;
+    if (['s-choppiness', 'd-choppiness'].includes(id)) return d.period;
+    if (['s-chandelier', 'd-chandelier'].includes(id)) return d.period + 1;
+    if (['s-chande-kroll', 'd-chande-kroll'].includes(id))
+      return d['atr-period'] + d['stop-period'];
+    if (['s-ut-bot', 'd-ut-bot'].includes(id)) return d['atr-period'] + 1;
+    if (['s-alligator', 'd-alligator'].includes(id))
+      return Math.max(d['jaw-period'], d['teeth-period'], d['lips-period']);
+    if (['s-stc', 'd-stc'].includes(id)) return d['slow-period'] + 2 * d['cycle-period'];
+    if (['s-elder-impulse', 'd-elder-impulse'].includes(id))
+      return d['macd-slow'] + d['macd-signal'] + 1;
+    if (['s-heikin-ashi', 'd-heikin-ashi'].includes(id)) return 1;
+    return Math.max(
+      2,
+      ...byId[id].fields.filter((f) => f.type !== 'select').map((f) => Number(d[f.id]) || 1),
+    );
   };
   const N = (a) => Array(a.length).fill(NaN),
     finite = Number.isFinite,
@@ -522,6 +709,8 @@
       }
       return threshold(line, 0, 0, 0);
     }
+    if (id.startsWith('s-') && trendSpecs.some((item) => item[0] === id.slice(2)))
+      return trend(c, cl, h, l, v, `d-${id.slice(2)}`, d, out);
     if (id.startsWith('d-')) return trend(c, cl, h, l, v, id, d, out);
     return out;
     function signalsLine(a, isWeekly = false) {
@@ -545,12 +734,395 @@
     let enter = o.enter,
       exit = o.exit,
       bullish = o.bullish;
+    const n = cl.length;
     let spec = trendSpecs.find((x) => 'd-' + x[0] === id),
-      type = spec[2],
-      p = Array.isArray(spec[3]) ? spec[3][0] : spec[3],
+      type = spec?.[2],
+      p = Array.isArray(spec?.[3]) ? spec[3][0] : spec?.[3],
       line = N(cl),
       fast = N(cl),
       slow = N(cl);
+    if (!spec) return o;
+    if (type === 'core') {
+      const core = base?.calculateSignals?.(c, spec[3], d);
+      return core ? { ...core, warmup: o.warmup } : o;
+    }
+    const tr = cl.map((close, i) => {
+      if (!finite(h[i], l[i])) return NaN;
+      if (i === 0) return h[i] - l[i];
+      if (!finite(cl[i - 1])) return NaN;
+      return Math.max(h[i] - l[i], Math.abs(h[i] - cl[i - 1]), Math.abs(l[i] - cl[i - 1]));
+    });
+    const rma = (values, period) => {
+      const result = N(values);
+      let count = 0,
+        sum = 0;
+      for (let i = 0; i < values.length; i++) {
+        if (!finite(values[i])) {
+          count = 0;
+          sum = 0;
+          continue;
+        }
+        if (count < period) {
+          sum += values[i];
+          count++;
+          if (count === period) result[i] = sum / period;
+        } else result[i] = (result[i - 1] * (period - 1) + values[i]) / period;
+      }
+      return result;
+    };
+    const rolling = (values, period, mode) => {
+      const result = N(values);
+      for (let i = period - 1; i < values.length; i++) {
+        const window = values.slice(i - period + 1, i + 1);
+        if (window.every(finite))
+          result[i] = mode === 'max' ? Math.max(...window) : Math.min(...window);
+      }
+      return result;
+    };
+    const stateFrom = (condition, valueLines = {}) => {
+      for (let i = 1; i < n; i++) {
+        const now = condition(i),
+          before = condition(i - 1);
+        bullish[i] = now === true;
+        enter[i] = now === true && before !== true;
+        exit[i] = now !== true && before === true;
+      }
+      return { ...o, ...valueLines };
+    };
+    if (type === 'vortex') {
+      const period = Number(d.period) || 14,
+        plus = N(cl),
+        minus = N(cl),
+        trSum = N(cl);
+      for (let i = period; i < n; i++) {
+        let up = 0,
+          down = 0,
+          total = 0,
+          validWindow = true;
+        for (let j = i - period + 1; j <= i; j++) {
+          if (!finite(h[j], l[j], h[j - 1], l[j - 1], tr[j])) {
+            validWindow = false;
+            break;
+          }
+          up += Math.abs(h[j] - l[j - 1]);
+          down += Math.abs(l[j] - h[j - 1]);
+          total += tr[j];
+        }
+        if (validWindow && total > 0) {
+          plus[i] = up / total;
+          minus[i] = down / total;
+          trSum[i] = total;
+        }
+      }
+      for (let i = 1; i < n; i++) {
+        bullish[i] = finite(plus[i], minus[i]) && plus[i] > minus[i];
+        enter[i] = crossUp(plus[i - 1], minus[i - 1], plus[i], minus[i]);
+        exit[i] = crossDown(plus[i - 1], minus[i - 1], plus[i], minus[i]);
+      }
+      return { ...o, plus, minus, line: plus, trueRangeSum: trSum };
+    }
+    if (type === 'choppiness') {
+      const period = Number(d.period) || 14,
+        trSum = N(cl),
+        high = rolling(h, period, 'max'),
+        low = rolling(l, period, 'min'),
+        ma = sma(cl, 20);
+      for (let i = period - 1; i < n; i++) {
+        let sum = 0,
+          ok = true;
+        for (let j = i - period + 1; j <= i; j++) {
+          if (!finite(tr[j])) {
+            ok = false;
+            break;
+          }
+          sum += tr[j];
+        }
+        if (ok) trSum[i] = sum;
+        if (ok && finite(high[i], low[i]) && high[i] > low[i] && sum > 0)
+          line[i] = (100 * Math.log10(sum / (high[i] - low[i]))) / Math.log10(period);
+      }
+      const chop = line;
+      return stateFrom((i) => finite(chop[i], ma[i], cl[i]) && chop[i] < 38.2 && cl[i] > ma[i], {
+        line: chop,
+        choppiness: chop,
+        trueRangeSum: trSum,
+        sma20: ma,
+      });
+    }
+    if (type === 'chandelier') {
+      const period = Number(d.period) || 22,
+        atr = rma(tr, period),
+        high = rolling(h, period, 'max'),
+        low = rolling(l, period, 'min'),
+        multiplier = Number(d.multiplier) || 3,
+        stop = N(cl);
+      for (let i = 0; i < n; i++)
+        if (finite(high[i], atr[i])) stop[i] = high[i] - multiplier * atr[i];
+      for (let i = 1; i < n; i++) {
+        bullish[i] = finite(cl[i], stop[i]) && cl[i] > stop[i];
+        enter[i] =
+          finite(cl[i - 1], stop[i - 1], cl[i], stop[i]) &&
+          cl[i - 1] <= stop[i - 1] &&
+          cl[i] > stop[i];
+        exit[i] =
+          finite(cl[i - 1], stop[i - 1], cl[i], stop[i]) &&
+          cl[i - 1] >= stop[i - 1] &&
+          cl[i] < stop[i];
+      }
+      return {
+        ...o,
+        line: stop,
+        longStop: stop,
+        shortStop: low.map((x, i) => (finite(x, atr[i]) ? x + multiplier * atr[i] : NaN)),
+        atr,
+      };
+    }
+    if (type === 'chande-kroll') {
+      const atrPeriod = Number(d['atr-period']) || 10,
+        stopPeriod = Number(d['stop-period']) || 9,
+        multiplier = Number(d['atr-multiplier']) || 1,
+        atr = rma(tr, atrPeriod),
+        highest = rolling(h, atrPeriod, 'max'),
+        lowest = rolling(l, atrPeriod, 'min'),
+        rawLong = highest.map((x, i) => (finite(x, atr[i]) ? x - multiplier * atr[i] : NaN)),
+        rawShort = lowest.map((x, i) => (finite(x, atr[i]) ? x + multiplier * atr[i] : NaN)),
+        longStop = rolling(rawLong, stopPeriod, 'max'),
+        shortStop = rolling(rawShort, stopPeriod, 'min');
+      for (let i = 1; i < n; i++) {
+        bullish[i] = finite(cl[i], longStop[i]) && cl[i] > longStop[i];
+        enter[i] =
+          finite(cl[i - 1], longStop[i - 1], cl[i], longStop[i]) &&
+          cl[i - 1] <= longStop[i - 1] &&
+          cl[i] > longStop[i];
+        exit[i] =
+          finite(cl[i - 1], longStop[i - 1], cl[i], longStop[i]) &&
+          cl[i - 1] >= longStop[i - 1] &&
+          cl[i] < longStop[i];
+      }
+      return { ...o, line: longStop, longStop, shortStop, atr };
+    }
+    if (type === 'ut-bot') {
+      const period = Number(d['atr-period']) || 10,
+        key = Number(d['key-value']) || 1.5,
+        atr = rma(tr, period),
+        stop = N(cl);
+      for (let i = 0; i < n; i++) {
+        if (!finite(atr[i], cl[i])) continue;
+        if (i === 0 || !finite(stop[i - 1], cl[i - 1])) {
+          stop[i] = cl[i] - key * atr[i];
+          continue;
+        }
+        const loss = key * atr[i],
+          previous = stop[i - 1];
+        if (cl[i] > previous && cl[i - 1] > previous) stop[i] = Math.max(previous, cl[i] - loss);
+        else if (cl[i] < previous && cl[i - 1] < previous)
+          stop[i] = Math.min(previous, cl[i] + loss);
+        else stop[i] = cl[i] > previous ? cl[i] - loss : cl[i] + loss;
+      }
+      for (let i = 1; i < n; i++) {
+        bullish[i] = finite(cl[i], stop[i]) && cl[i] > stop[i];
+        enter[i] =
+          finite(cl[i - 1], stop[i - 1], cl[i], stop[i]) &&
+          cl[i - 1] <= stop[i - 1] &&
+          cl[i] > stop[i];
+        exit[i] =
+          finite(cl[i - 1], stop[i - 1], cl[i], stop[i]) &&
+          cl[i - 1] >= stop[i - 1] &&
+          cl[i] < stop[i];
+      }
+      return { ...o, line: stop, trailingStop: stop, atr };
+    }
+    if (type === 'alligator') {
+      const median = c.map((x) => (x ? (x.high + x.low) / 2 : NaN)),
+        smma = (values, period) => {
+          const result = N(values);
+          for (let i = period - 1; i < values.length; i++) {
+            if (i === period - 1) {
+              const window = values.slice(0, period);
+              if (window.every(finite)) result[i] = window.reduce((a, b) => a + b, 0) / period;
+            } else if (finite(result[i - 1], values[i]))
+              result[i] = (result[i - 1] * (period - 1) + values[i]) / period;
+          }
+          return result;
+        },
+        jaw = smma(median, Number(d['jaw-period']) || 13),
+        teeth = smma(median, Number(d['teeth-period']) || 8),
+        lips = smma(median, Number(d['lips-period']) || 5);
+      for (let i = 1; i < n; i++) {
+        bullish[i] = finite(jaw[i], teeth[i], lips[i]) && lips[i] > teeth[i] && teeth[i] > jaw[i];
+        enter[i] =
+          bullish[i] &&
+          !(
+            finite(jaw[i - 1], teeth[i - 1], lips[i - 1]) &&
+            lips[i - 1] > teeth[i - 1] &&
+            teeth[i - 1] > jaw[i - 1]
+          );
+        exit[i] =
+          finite(jaw[i], teeth[i], lips[i]) &&
+          !(lips[i] > teeth[i] && teeth[i] > jaw[i]) &&
+          finite(jaw[i - 1], teeth[i - 1], lips[i - 1]) &&
+          lips[i - 1] > teeth[i - 1] &&
+          teeth[i - 1] > jaw[i - 1];
+      }
+      return {
+        ...o,
+        line: lips,
+        jaw,
+        teeth,
+        lips,
+        plotShift: { jaw: 8, teeth: 5, lips: 3 },
+        dataRequirement:
+          'Signal memakai garis SMMA raw; display shift hanya visualisasi dan tidak digunakan.',
+      };
+    }
+    if (type === 'stc') {
+      const fastEma = ema(cl, Number(d['fast-period']) || 23),
+        slowEma = ema(cl, Number(d['slow-period']) || 50),
+        cycle = Number(d['cycle-period']) || 10,
+        thresholdValue = Number(d.threshold) || 25,
+        macd = cl.map((_, i) => (finite(fastEma[i], slowEma[i]) ? fastEma[i] - slowEma[i] : NaN)),
+        stochastic = (values, period) => {
+          const outValues = N(values);
+          for (let i = period - 1; i < values.length; i++) {
+            const w = values.slice(i - period + 1, i + 1);
+            if (!w.every(finite)) continue;
+            const lo = Math.min(...w),
+              hi = Math.max(...w);
+            outValues[i] = hi === lo ? 0 : (100 * (values[i] - lo)) / (hi - lo);
+          }
+          return outValues;
+        },
+        smoothHalf = (values) => {
+          const outValues = N(values);
+          for (let i = 0; i < values.length; i++)
+            if (finite(values[i]))
+              outValues[i] = finite(outValues[i - 1])
+                ? outValues[i - 1] * 0.5 + values[i] * 0.5
+                : values[i];
+          return outValues;
+        },
+        first = smoothHalf(stochastic(macd, cycle)),
+        second = smoothHalf(stochastic(first, cycle));
+      line = second;
+      return stateFrom((i) => finite(line[i]) && line[i] > thresholdValue, {
+        line,
+        stc: line,
+        macd,
+      });
+    }
+    if (type === 'elder-impulse') {
+      const emaLine = ema(cl, Number(d['ema-period']) || 13),
+        fastEma = ema(cl, Number(d['macd-fast']) || 12),
+        slowEma = ema(cl, Number(d['macd-slow']) || 26),
+        macd = cl.map((_, i) => (finite(fastEma[i], slowEma[i]) ? fastEma[i] - slowEma[i] : NaN)),
+        signal = ema(macd, Number(d['macd-signal']) || 9),
+        hist = macd.map((x, i) => (finite(x, signal[i]) ? x - signal[i] : NaN));
+      for (let i = 1; i < n; i++) {
+        const rise =
+            finite(emaLine[i], emaLine[i - 1], hist[i], hist[i - 1]) &&
+            emaLine[i] > emaLine[i - 1] &&
+            hist[i] > hist[i - 1],
+          fall =
+            finite(emaLine[i], emaLine[i - 1], hist[i], hist[i - 1]) &&
+            emaLine[i] < emaLine[i - 1] &&
+            hist[i] < hist[i - 1];
+        bullish[i] = rise;
+        enter[i] = rise && !bullish[i - 1];
+        exit[i] = fall && bullish[i - 1];
+      }
+      return { ...o, line: hist, ema: emaLine, macdHistogram: hist };
+    }
+    if (type === 'heikin-ashi') {
+      const haOpen = N(cl),
+        haClose = N(cl),
+        haHigh = N(cl),
+        haLow = N(cl);
+      for (let i = 0; i < n; i++) {
+        if (!c[i]) continue;
+        haClose[i] = (c[i].open + c[i].high + c[i].low + c[i].close) / 4;
+        haOpen[i] =
+          i === 0 || !finite(haOpen[i - 1], haClose[i - 1])
+            ? (c[i].open + c[i].close) / 2
+            : (haOpen[i - 1] + haClose[i - 1]) / 2;
+        haHigh[i] = Math.max(c[i].high, haOpen[i], haClose[i]);
+        haLow[i] = Math.min(c[i].low, haOpen[i], haClose[i]);
+      }
+      for (let i = 1; i < n; i++) {
+        bullish[i] = finite(haOpen[i], haClose[i]) && haClose[i] > haOpen[i];
+        enter[i] =
+          bullish[i] && !(finite(haOpen[i - 1], haClose[i - 1]) && haClose[i - 1] > haOpen[i - 1]);
+        exit[i] =
+          finite(haOpen[i], haClose[i], haOpen[i - 1], haClose[i - 1]) &&
+          haClose[i] <= haOpen[i] &&
+          haClose[i - 1] > haOpen[i - 1];
+      }
+      return {
+        ...o,
+        line: haClose,
+        haOpen,
+        haHigh,
+        haLow,
+        haClose,
+        fillPriceSource: 'raw OHLC only',
+      };
+    }
+    if (type === 'efficiency-ratio') {
+      const period = Number(d.period) || 10,
+        thresholdValue = Number.isFinite(Number(d.threshold)) ? Number(d.threshold) : 0.3,
+        er = N(cl);
+      for (let i = period; i < n; i++) {
+        let path = 0,
+          validWindow = finite(cl[i], cl[i - period]);
+        for (let j = i - period + 1; j <= i && validWindow; j++) {
+          if (!finite(cl[j], cl[j - 1])) validWindow = false;
+          else path += Math.abs(cl[j] - cl[j - 1]);
+        }
+        if (validWindow) er[i] = path === 0 ? 0 : Math.abs(cl[i] - cl[i - period]) / path;
+      }
+      for (let i = 1; i < n; i++) {
+        bullish[i] =
+          finite(er[i], cl[i], cl[i - period]) && er[i] >= thresholdValue && cl[i] > cl[i - period];
+        enter[i] = bullish[i] && !bullish[i - 1];
+        exit[i] = !bullish[i] && bullish[i - 1];
+      }
+      return { ...o, line: er, efficiencyRatio: er };
+    }
+    if (type === 'aroon') {
+      const period = Number(d.period) || 14,
+        up = N(cl),
+        down = N(cl);
+      for (let i = period - 1; i < n; i++) {
+        let high = -Infinity,
+          low = Infinity,
+          highIndex = -1,
+          lowIndex = -1,
+          ok = true;
+        for (let j = i - period + 1; j <= i; j++) {
+          if (!finite(h[j], l[j])) {
+            ok = false;
+            break;
+          }
+          if (h[j] >= high) {
+            high = h[j];
+            highIndex = j;
+          }
+          if (l[j] <= low) {
+            low = l[j];
+            lowIndex = j;
+          }
+        }
+        if (ok) {
+          up[i] = (100 * (period - (i - highIndex))) / period;
+          down[i] = (100 * (period - (i - lowIndex))) / period;
+        }
+      }
+      for (let i = 1; i < n; i++) {
+        bullish[i] = finite(up[i], down[i]) && up[i] > down[i];
+        enter[i] = crossUp(up[i - 1], down[i - 1], up[i], down[i]);
+        exit[i] = crossDown(up[i - 1], down[i - 1], up[i], down[i]);
+      }
+      return { ...o, line: up, aroonUp: up, aroonDown: down };
+    }
     if (type === 'sma' || type === 'ema') line = (type === 'sma' ? sma : ema)(cl, p);
     else if (type === 'cross-sma' || type === 'cross-ema') {
       let fn = type === 'cross-sma' ? sma : ema;

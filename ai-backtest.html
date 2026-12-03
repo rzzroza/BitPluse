@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#17211f" />
+    <meta
+      name="description"
+      content="AI Backtest BitPulse menguji kandidat strategi historis secara bertahap."
+    />
+    <title>AI Backtest · BitPulse</title>
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/ai-backtest.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Langsung ke konten utama</a>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <a class="brand" href="/" aria-label="BitPulse, kembali ke Backtest">
+          <img class="brand-mark" src="/icon.svg" alt="" width="34" height="34" />
+          <span class="brand-copy"><strong>BitPulse</strong><small>RISET PASAR</small></span>
+        </a>
+        <p class="nav-caption">HALAMAN</p>
+        <nav class="side-nav" aria-label="Navigasi utama">
+          <a class="nav-link" href="/"><span>Backtest</span></a>
+          <a class="nav-link" href="/trading"><span>Perdagangan</span></a>
+          <a class="nav-link active" href="/ai-backtest" aria-current="page"
+            ><span>AI Backtest</span></a
+          >
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="connection-block">
+            <span class="connection-label">PROSES RISET</span>
+            <span class="connection-name">Worker latar</span>
+            <span class="connection-note">Tidak berjalan di browser</span>
+          </div>
+          <div class="side-foot">
+            <span class="foot-rule"></span><span>Simulasi historis<br />Tanpa order</span>
+          </div>
+        </div>
+      </aside>
+      <main id="main-content" class="main-content">
+        <header class="topbar">
+          <div class="crumbs">
+            <span>BitPulse</span><span class="crumb-sep">/</span><strong>AI Backtest</strong>
+          </div>
+          <div class="topbar-meta"><span class="data-mode">RISET · SPOT</span></div>
+        </header>
+        <div class="page-wrap ai-page">
+          <section class="page-intro" aria-labelledby="page-title">
+            <div class="intro-copy">
+              <p class="eyebrow"><span>PENCARIAN STRATEGI</span><span>SPOT · BTC/USDT</span></p>
+              <h1 id="page-title">Strategi diuji<br /><em>bertahap dan terukur.</em></h1>
+              <p class="intro-note">
+                Worker latar membandingkan Single, Double, lalu Triple pada histori MEXC. Halaman
+                ini hanya membaca ringkasan; proses pencarian tidak bergantung pada browser.
+              </p>
+            </div>
+            <div class="intro-stamp ai-stamp" aria-label="Status optimizer">
+              <span class="stamp-label">STATUS PENCARIAN</span>
+              <strong id="ai-overview-status">MEMUAT</strong>
+              <span class="stamp-rule"></span>
+              <span class="stamp-meta">
+                SNAPSHOT <b id="ai-overview-updated">—</b><br />CAKUPAN
+                <b id="ai-overview-coverage">—</b><br />STRATEGI
+                <b id="ai-overview-candidate">—</b>
+              </span>
+            </div>
+          </section>
+
+          <section
+            class="ai-status-band"
+            aria-label="Status snapshot"
+            role="status"
+            aria-live="polite"
+          >
+            <div class="ai-status-mark" aria-hidden="true"></div>
+            <div>
+              <strong id="ai-status-title">Memuat ringkasan worker…</strong>
+              <p id="ai-status-note">
+                Mengambil snapshot publik dengan cache; tidak ada polling otomatis.
+              </p>
+            </div>
+            <span class="ai-updated" id="ai-updated">PEMBARUAN TERAKHIR · —</span>
+          </section>
+
+          <section class="ai-metrics" aria-label="Ringkasan pencarian">
+            <article>
+              <span>HISTORI TERUJI</span>
+              <strong id="ai-history-years">—</strong>
+              <small id="ai-history-note">Target minimal 5 tahun</small>
+            </article>
+            <article>
+              <span>TRIAL TERCATAT</span>
+              <strong id="ai-trials">—</strong>
+              <small id="ai-trials-note">Single → Double → Triple</small>
+            </article>
+            <article>
+              <span>KANDIDAT TERBAIK</span>
+              <strong id="ai-best-candidate">—</strong>
+              <small>Terbaik sejauh ini</small>
+            </article>
+          </section>
+
+          <section class="ai-workspace" aria-label="Progres dan leaderboard">
+            <article class="ai-process" aria-labelledby="ai-process-title">
+              <div class="ai-section-head">
+                <div>
+                  <p class="eyebrow">TAHAP PENCARIAN</p>
+                  <h2 id="ai-process-title">Komposisi strategi</h2>
+                </div>
+                <span class="ai-cycle-chip" id="ai-cycle-chip">MEMUAT</span>
+              </div>
+              <div class="ai-stage-list">
+                <div class="ai-stage-item is-current" data-stage="single">
+                  <span class="ai-stage-number">01</span>
+                  <div><strong>Single</strong><small>Satu indikator sebagai baseline</small></div>
+                  <span class="ai-stage-state">BELUM MULAI</span>
+                </div>
+                <div class="ai-stage-item" data-stage="double">
+                  <span class="ai-stage-number">02</span>
+                  <div><strong>Double</strong><small>Dua indikator · AND / OR</small></div>
+                  <span class="ai-stage-state">ANTREAN</span>
+                </div>
+                <div class="ai-stage-item" data-stage="triple">
+                  <span class="ai-stage-number">03</span>
+                  <div><strong>Triple</strong><small>Tiga indikator · AND / OR</small></div>
+                  <span class="ai-stage-state">ANTREAN</span>
+                </div>
+              </div>
+              <div class="ai-coverage-note">
+                <span class="ai-note-rule" aria-hidden="true"></span>
+                <p>
+                  Cakupan candle, gap, biaya, dan periode uji diverifikasi sebelum hasil kandidat
+                  masuk leaderboard.
+                </p>
+              </div>
+            </article>
+
+            <article class="ai-leaderboard" aria-labelledby="leaderboard-title">
+              <div class="ai-section-head">
+                <div>
+                  <p class="eyebrow">KANDIDAT PUBLIK</p>
+                  <h2 id="leaderboard-title">Leaderboard</h2>
+                </div>
+                <button
+                  class="ai-refresh"
+                  id="ai-refresh"
+                  type="button"
+                  aria-controls="ai-leaderboard-body"
+                >
+                  Perbarui ringkasan
+                </button>
+              </div>
+              <div
+                class="ai-table-wrap"
+                tabindex="0"
+                aria-label="Tabel kandidat strategi, dapat digulir horizontal"
+              >
+                <table class="ai-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">#</th>
+                      <th scope="col">KANDIDAT</th>
+                      <th scope="col">RETURN BERSIH</th>
+                      <th scope="col">BUY &amp; HOLD</th>
+                      <th scope="col">MAX DD</th>
+                      <th scope="col">OOS</th>
+                      <th scope="col">SKOR</th>
+                      <th scope="col">TRADE</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ai-leaderboard-body" aria-live="polite">
+                    <tr>
+                      <td colspan="6" class="ai-empty-cell">
+                        <strong>Memuat ringkasan…</strong>
+                        <span>Performa hanya muncul dari hasil yang sudah lolos validasi.</span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p class="ai-table-foot">
+                METRIK PUBLIK · SNAPSHOT TERKONTROL · DETAIL DATA TETAP PRIVAT
+              </p>
+            </article>
+          </section>
+
+          <section class="method-note ai-method" aria-labelledby="ai-method-title">
+            <span class="method-index">BATASAN</span>
+            <div>
+              <h2 id="ai-method-title">Eksplorasi, bukan janji profit</h2>
+              <p>
+                Peringkat adalah kandidat terbaik sejauh ini, bukan strategi optimal atau
+                rekomendasi. Seleksi berulang dapat overfit; hasil historis tidak menjamin hasil
+                mendatang. Biaya, slippage, benchmark buy-and-hold, periode out-of-sample, dan
+                kualitas data harus terlihat bersama skor. Tidak ada trading nyata.
+              </p>
+            </div>
+            <span class="method-frequency">5Y+ · HISTORIS</span>
+          </section>
+          <footer class="page-footer">
+            <span>BITPULSE <span>·</span> AI BACKTEST</span>
+            <span>Ringkasan publik · data detail disimpan privat.</span>
+          </footer>
+        </div>
+      </main>
+    </div>
+  </body>
+</html>
+<td colspan="8" class="ai-empty-cell"></td>

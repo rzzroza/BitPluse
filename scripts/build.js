@@ -5,7 +5,7 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
 const output = path.join(root, 'dist');
-const pages = ['index.html', 'trading.html'];
+const pages = ['index.html', 'trading.html', 'ai-backtest.html'];
 const metadata = ['manus-routes.json'];
 
 function referencedAssets(htmlFile) {

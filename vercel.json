@@ -4,12 +4,19 @@
   "functions": {
     "api/mexc.js": {
       "maxDuration": 10
+    },
+    "api/ai-backtest.js": {
+      "maxDuration": 10
     }
   },
   "rewrites": [
     {
       "source": "/trading",
       "destination": "/trading.html"
+    },
+    {
+      "source": "/ai-backtest",
+      "destination": "/ai-backtest.html"
     }
   ],
   "headers": [

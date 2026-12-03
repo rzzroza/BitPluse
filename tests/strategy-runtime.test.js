@@ -35,7 +35,7 @@ test('runtime exposes legacy and requested definitions without duplicate identif
   assert.ok(ids.includes('sma'));
   assert.ok(ids.includes('s-mfi'));
   assert.ok(ids.includes('d-ema-200'));
-  assert.equal(definitions.filter((item) => item.family === 'double').length, 22);
+  assert.equal(definitions.filter((item) => item.family === 'double').length, 38);
 });
 
 test('composite AND/OR validates components and uses the longest component warm-up', () => {

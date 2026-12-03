@@ -16,6 +16,7 @@
   const TF_LABEL = { '60m': '1h' };
   const History = window.BitPulseHistory;
   const Indicators = window.BitPulseIndicators;
+  const StrategyRuntime = window.BitPulseStrategy;
   const BacktestEngine = window.BitPulseBacktestEngine;
   const PAGE_SIZE = 500;
   const MAX_HISTORY_CANDLES = 200_000;
@@ -29,8 +30,10 @@
     stamp: $('#as-of'),
     body: $('#universe-body'),
     note: $('#refresh-note'),
+    refresh: $('#refresh-markets'),
     count: $('#pair-count'),
     pair: $('#pair-select'),
+    family: $('#strategy-family'),
     strategy: $('#strategy-select'),
     params: $('#strategy-params'),
     signalTF: $('#signal-tf'),
@@ -147,6 +150,11 @@
 
   function setMarketState(state, message) {
     els.body.setAttribute('aria-busy', state === 'loading' ? 'true' : 'false');
+    els.note.setAttribute('aria-busy', state === 'loading' ? 'true' : 'false');
+    if (els.refresh) {
+      els.refresh.disabled = state === 'loading';
+      els.refresh.textContent = state === 'loading' ? 'Memuat…' : 'Perbarui';
+    }
     els.note.textContent = message;
   }
   function showTableMessage(title, detail = '') {
@@ -315,56 +323,202 @@
     }
   }
 
-  function selectedStrategyConfig() {
+  function currentFamily() {
+    return byId('strategy-family')?.value || 'single';
+  }
+  function singleDefinitions() {
+    const combined = [...(Indicators.definitions || []), ...(Indicators.singleDefinitions || [])];
+    const seen = new Set();
+    return combined.filter(
+      (item) => item && item.family !== 'double' && !seen.has(item.id) && seen.add(item.id),
+    );
+  }
+  function componentDefinitions() {
+    return StrategyRuntime?.availableDefinitions?.() || singleDefinitions();
+  }
+  function configFrom(container) {
     return Object.fromEntries(
-      [...els.params.querySelectorAll('[data-param]')].map((input) => [
+      [...container.querySelectorAll('[data-param]')].map((input) => [
         input.dataset.param,
-        Number(input.value),
+        input.tagName === 'SELECT' ? input.value : Number(input.value),
       ]),
     );
   }
+  function selectedStrategyConfig() {
+    return configFrom(els.params);
+  }
+  function buildStrategySpec() {
+    const family = currentFamily();
+    if (family === 'single')
+      return { family, id: els.strategy.value, config: selectedStrategyConfig() };
+    const components = [...byId('composition-components').querySelectorAll('[data-component]')].map(
+      (select) => ({
+        id: select.value,
+        config: configFrom(byId(`component-${select.dataset.component}-params`)),
+      }),
+    );
+    return { family, operator: byId('composition-operator').value, components };
+  }
+  function renderSelectField(container, field, id, storageKey, defaultValue) {
+    const wrap = document.createElement('div');
+    const label = document.createElement('label');
+    label.className = 'field-label';
+    label.htmlFor = id;
+    label.textContent = field.label;
+    let input;
+    if (field.type === 'select' && Array.isArray(field.options)) {
+      input = document.createElement('select');
+      for (const option of field.options) {
+        const value = typeof option === 'object' ? option.value : option;
+        const text = typeof option === 'object' ? option.label : option;
+        input.add(new Option(text, String(value)));
+      }
+      input.value = String(saved[storageKey] ?? defaultValue);
+    } else {
+      input = document.createElement('input');
+      input.type = 'number';
+      input.min = String(field.min);
+      input.max = String(field.max);
+      input.step = String(field.step);
+      input.required = true;
+      input.value = String(saved[storageKey] ?? defaultValue);
+    }
+    input.id = id;
+    input.dataset.param = field.id;
+    input.addEventListener('input', () => {
+      persistInput(storageKey, input.value);
+      syncStrategyRule();
+      updateReady();
+    });
+    input.addEventListener('change', () => {
+      persistInput(storageKey, input.value);
+      syncStrategyRule();
+      updateReady();
+      updateSelectedSignal();
+    });
+    wrap.append(label, input);
+    container.append(wrap);
+  }
+  function renderComponentControls() {
+    const target = byId('composition-components');
+    const count = currentFamily() === 'double' ? 2 : 3;
+    const choices = componentDefinitions();
+    const available = choices.filter((item) => item.supported !== false);
+    const fragment = document.createDocumentFragment();
+    for (let index = 0; index < count; index += 1) {
+      const card = document.createElement('div');
+      card.className = 'component-config';
+      const label = document.createElement('label');
+      label.className = 'field-label';
+      label.htmlFor = `component-${index}`;
+      label.textContent = `Indikator ${index + 1}`;
+      const select = document.createElement('select');
+      select.id = `component-${index}`;
+      select.dataset.component = String(index);
+      select.add(new Option('Pilih indikator', ''));
+      for (const item of available) select.add(new Option(item.name, item.id));
+      const savedId = saved[`composition-${currentFamily()}-${index}`];
+      const defaultId = available[Math.min(index, available.length - 1)]?.id || '';
+      select.value = savedId && available.some((item) => item.id === savedId) ? savedId : defaultId;
+      select.addEventListener('change', () => {
+        persistInput(`composition-${currentFamily()}-${index}`, select.value);
+        renderComponentControls();
+        syncStrategyRule();
+        updateReady();
+        updateSelectedSignal();
+      });
+      const params = document.createElement('div');
+      params.id = `component-${index}-params`;
+      params.className = 'component-params';
+      const definition = Indicators.getDefinition(select.value);
+      if (definition) {
+        for (const field of definition.fields) {
+          const key = `param-composition-${index}-${definition.id}-${field.id}`;
+          renderSelectField(
+            params,
+            field,
+            `component-${index}-param-${field.id}`,
+            key,
+            field.value,
+          );
+        }
+      }
+      card.append(label, select, params);
+      fragment.append(card);
+    }
+    target.replaceChildren(fragment);
+    const operator = byId('composition-operator');
+    operator.value = saved[`composition-${currentFamily()}-operator`] || 'and';
+  }
+  function renderSingleOptions() {
+    const current = els.strategy.value || saved.strategy;
+    const select = els.strategy;
+    select.replaceChildren(new Option('Pilih satu indikator', ''));
+    const groups = [
+      ['Single · sinyal OHLCV', singleDefinitions()],
+      ['Double · tren & moving average', Indicators.doubleDefinitions || []],
+    ];
+    for (const [name, definitions] of groups) {
+      if (!definitions.length) continue;
+      const group = document.createElement('optgroup');
+      group.label = name;
+      for (const item of definitions) {
+        const option = new Option(
+          item.supported === false ? `${item.name} · data tidak tersedia` : item.name,
+          item.id,
+        );
+        option.disabled = item.supported === false;
+        group.append(option);
+      }
+      select.append(group);
+    }
+    select.value = current && Indicators.getDefinition(current) ? current : '';
+  }
   function renderStrategyParams() {
+    const isSingle = currentFamily() === 'single';
+    const label = byId('strategy-label');
+    const composition = byId('composition-controls');
+    label.hidden = !isSingle;
+    els.strategy.hidden = !isSingle;
+    els.strategy.disabled = !isSingle;
+    els.strategy.required = isSingle;
+    els.params.hidden = !isSingle;
+    composition.hidden = isSingle;
+    if (!isSingle) {
+      els.params.replaceChildren();
+      renderComponentControls();
+      byId('strategy-family-note').textContent =
+        'Pilih indikator dan AND/OR. Entry/exit diturunkan dari perubahan status bullish; timeframe konfirmasi memakai status gabungan yang sama.';
+      syncStrategyRule();
+      updateReady();
+      updateSelectedSignal();
+      return;
+    }
+    renderSingleOptions();
     const strategy = els.strategy.value;
     const definition = Indicators.getDefinition(strategy);
     if (!strategy || !definition) {
       els.params.replaceChildren();
-      els.signal.textContent =
-        'Pilih satu indikator Single untuk melihat aturan dan parameter sinyal.';
+      els.signal.textContent = 'Pilih indikator untuk melihat aturan dan parameter sinyal.';
       updateReady();
       return;
     }
-    const fields = definition.fields;
     const fragment = document.createDocumentFragment();
     const rule = document.createElement('p');
     rule.className = 'strategy-rule';
     rule.textContent = `${definition.rule} Sinyal ${labelTF(els.signalTF.value)} pada close; konfirmasi arah ${labelTF(els.confirmTF.value)} dengan kondisi bullish indikator yang sama. Fill hipotetis pada open candle berikutnya.`;
     fragment.append(rule);
-    for (const field of fields) {
-      const wrap = document.createElement('div');
-      const label = document.createElement('label');
-      label.className = 'field-label';
-      label.htmlFor = `param-${field.id}`;
-      label.textContent = field.label;
-      const input = document.createElement('input');
-      input.type = 'number';
-      input.id = `param-${field.id}`;
-      input.dataset.param = field.id;
-      input.min = String(field.min);
-      input.max = String(field.max);
-      input.step = String(field.step);
-      input.required = true;
+    for (const field of definition.fields) {
       const storageKey = `param-${strategy}-${field.id}`;
       const legacyValue =
         strategy === 'sma' || strategy === 'rsi' ? saved[`param-${field.id}`] : undefined;
-      input.value = saved[storageKey] ?? legacyValue ?? String(field.value);
-      input.addEventListener('input', () => {
-        persistInput(storageKey, input.value);
-        syncStrategyRule();
-        updateReady();
-      });
-      input.addEventListener('change', updateSelectedSignal);
-      wrap.append(label, input);
-      fragment.append(wrap);
+      renderSelectField(
+        fragment,
+        field,
+        `param-${field.id}`,
+        storageKey,
+        legacyValue ?? field.value,
+      );
     }
     els.params.replaceChildren(fragment);
     syncStrategyRule();
@@ -372,23 +526,33 @@
     updateSelectedSignal();
   }
 
-  function strategyParametersText(definition) {
+  function strategyParametersText(definition, container = els.params) {
     return definition.fields
       .map((field) => {
-        const input = els.params.querySelector(`[data-param="${field.id}"]`);
+        const input = container.querySelector(`[data-param="${field.id}"]`);
         return `${field.label}: ${input?.value.trim() || '—'}`;
       })
       .join('; ');
   }
 
   function selectedStrategyLabel() {
-    const definition = Indicators.getDefinition(els.strategy.value);
-    return definition
-      ? `${definition.name} (${strategyParametersText(definition)})`
-      : els.strategy.value;
+    const spec = buildStrategySpec();
+    const description = StrategyRuntime?.describeSpec?.(spec);
+    if (spec?.family === 'single') {
+      const definition = Indicators.getDefinition(spec.id);
+      return definition
+        ? `${definition.name} (${strategyParametersText(definition)})`
+        : 'Indikator belum dipilih';
+    }
+    return description?.name || 'Strategi komposit';
   }
 
   function syncStrategyRule() {
+    if (currentFamily() !== 'single') {
+      const rule = byId('composition-rule');
+      if (rule) rule.textContent = StrategyRuntime?.describeSpec?.(buildStrategySpec())?.rule || '';
+      return;
+    }
     const rule = els.params.querySelector('.strategy-rule');
     if (!rule || !els.strategy.value) return;
     const definition = Indicators.getDefinition(els.strategy.value);
@@ -405,10 +569,14 @@
     };
   }
   function parametersValid() {
-    const parameterInputs = [...els.params.querySelectorAll('[data-param]')];
-    if (!parameterInputs.length || parameterInputs.some((input) => input.value.trim() === ''))
-      return false;
-    return Indicators.validateConfig(els.strategy.value, selectedStrategyConfig()).valid;
+    const spec = buildStrategySpec();
+    if (!StrategyRuntime || !spec) return false;
+    const parameterInputs = [
+      ...els.params.querySelectorAll('[data-param]'),
+      ...byId('composition-components').querySelectorAll('[data-param]'),
+    ];
+    if (parameterInputs.some((input) => input.value.trim() === '')) return false;
+    return StrategyRuntime.validateSpec(spec).valid;
   }
   function timeframeValid() {
     return TF_MS[els.signalTF.value] && TF_MS[els.confirmTF.value] >= TF_MS[els.signalTF.value];
@@ -425,9 +593,8 @@
     };
   }
   function currentWarmup() {
-    return els.strategy.value
-      ? Indicators.requiredWarmup(els.strategy.value, selectedStrategyConfig())
-      : 202;
+    const spec = buildStrategySpec();
+    return StrategyRuntime.validateSpec(spec).valid ? StrategyRuntime.requiredWarmup(spec) : 202;
   }
   function periodFits(years, signalTF, confirmTF) {
     return (
@@ -435,18 +602,11 @@
     );
   }
   function strategyReady() {
-    return !!els.strategy.value && parametersValid();
+    return parametersValid() && (currentFamily() !== 'single' || !!els.strategy.value);
   }
   function isValid() {
     if (byId('market-type')?.value === 'futures') return !!window.BitPulseFuturesUI?.ready();
-    if (
-      !markets.length ||
-      !els.pair.value ||
-      !els.strategy.value ||
-      !parametersValid() ||
-      !timeframeValid()
-    )
-      return false;
+    if (!markets.length || !els.pair.value || !strategyReady() || !timeframeValid()) return false;
     if (inputIds.some((id) => byId(id).value.trim() === '')) return false;
     const value = inputs();
     return (
@@ -498,7 +658,7 @@
   }
 
   function calculateSignals(candles, strategy, config) {
-    return Indicators.calculateSignals(candles, strategy, config);
+    return StrategyRuntime.calculateSignals(candles, strategy, config);
   }
 
   async function loadCandles(symbol, interval, limit = PAGE_SIZE) {
@@ -715,7 +875,7 @@
           `<div><span>${label}</span><b>${value}</b><small>${note}</small></div>`,
       )
       .join('');
-    els.results.innerHTML = `<div class="metric-grid"><div><span>RETURN BERSIH</span><b class="${rClass}">${result.returnPct >= 0 ? '+' : ''}${result.returnPct.toFixed(2)}%</b><small>${formatUSDT(result.final)} USDT akhir</small></div><div><span>MAX DRAWDOWN</span><b class="negative">-${result.maxDrawdownPct.toFixed(2)}%</b><small>peak-to-trough</small></div><div><span>TRADE SELESAI</span><b>${result.trades}</b><small>round-trip</small></div><div><span>BUY &amp; HOLD</span><b class="${bClass}">${result.buyHoldPct >= 0 ? '+' : ''}${result.buyHoldPct.toFixed(2)}%</b><small>periode dan biaya sama</small></div></div><div class="chart-wrap">${makeEquityChart(result.equity, els.pair.value)}</div><p class="chart-text">Ekuitas: ${formatUSDT(parameters.capital)} → ${formatUSDT(result.final)} USDT. ${result.equity.length.toLocaleString('id-ID')} observasi; grafik diringkas untuk tampilan.</p><p class="chart-text">Periode diminta: ${parameters.years} tahun sejak ${escapeHTML(requestedDate)}. Periode aktual: ${escapeHTML(firstDate)}–${escapeHTML(lastDate)}.${adjusted ? ` Awal digeser ke ${escapeHTML(firstDate)} karena data/warm-up sebelumnya tidak tersedia.` : ''}</p><section class="report-section" aria-labelledby="trade-stats-title"><div class="report-heading"><h3 id="trade-stats-title">Statistik transaksi</h3><span>${result.trades.toLocaleString('id-ID')} trade · net setelah fee/slippage</span></div><div class="report-metrics">${statsCards}</div></section><section class="report-section" aria-labelledby="daily-title"><div class="report-heading"><h3 id="daily-title">Performa harian</h3><span>${result.daily.length.toLocaleString('id-ID')} hari · tanggal UTC</span></div><p class="report-meta">Perubahan ekuitas harian mencakup posisi terbuka mark-to-market; P&amp;L realized menjumlahkan trade yang ditutup pada tanggal tersebut. Hari pertama dibandingkan dengan modal awal.</p><div class="report-scroll" role="region" aria-label="Tabel performa harian, geser horizontal untuk kolom lainnya" tabindex="0"><table class="report-table"><caption class="sr-only">Performa harian dalam UTC, termasuk trade ditutup, realized P&amp;L, perubahan ekuitas, dan persentase.</caption><thead><tr><th scope="col">Tanggal UTC</th><th scope="col" class="number-cell">Trade tutup</th><th scope="col" class="number-cell">Realized P&amp;L</th><th scope="col" class="number-cell">Perubahan ekuitas</th><th scope="col" class="number-cell">Ekuitas %</th></tr></thead><tbody>${dailyRows || '<tr><td colspan="5">Belum ada observasi harian.</td></tr>'}</tbody></table></div></section><section class="report-section" aria-labelledby="journal-title"><div class="report-heading"><h3 id="journal-title">Jurnal trade</h3><span>${result.trades.toLocaleString('id-ID')} total · terbaru di atas</span></div><p class="report-meta">Harga fill sudah memasukkan slippage. P&amp;L dan return bersih memasukkan fee kedua sisi. Waktu jurnal ditampilkan dalam UTC.</p><div class="report-scroll" role="region" aria-label="Jurnal transaksi, geser horizontal untuk kolom lainnya" tabindex="0"><table class="report-table"><caption class="sr-only">Jurnal transaksi dengan waktu, harga fill, P&amp;L bersih, return, durasi, dan alasan keluar.</caption><thead><tr><th scope="col">Masuk UTC</th><th scope="col">Keluar UTC</th><th scope="col" class="number-cell">Harga masuk</th><th scope="col" class="number-cell">Harga keluar</th><th scope="col" class="number-cell">P&amp;L net</th><th scope="col" class="number-cell">Return</th><th scope="col">Durasi</th><th scope="col">Alasan keluar</th></tr></thead><tbody>${tradeRows || '<tr><td colspan="8">Tidak ada trade selesai pada periode ini.</td></tr>'}</tbody></table></div>${result.trades > maxRows ? `<p class="report-meta">Menampilkan ${maxRows} dari ${result.trades.toLocaleString('id-ID')} trade terbaru; seluruh transaksi tetap dihitung dalam metrik.</p>` : ''}</section><p class="result-source">Strategi Single: ${escapeHTML(strategyName)}. Sumber candle: ${escapeHTML(sources.signal.source)} (${labelTF(signalTF)}) dan ${escapeHTML(sources.confirm.source)} (${labelTF(confirmTF)}); diambil ${new Date(sources.signal.fetchedAt).toLocaleString('id-ID')}. Candle lengkap, ${firstDate}–${lastDate}. Sinyal pada close diuji pada open candle berikutnya. Fee ${parameters.fee}% dan slippage ${parameters.slippage}% per sisi. Buy &amp; hold memakai rentang dan biaya sama. Universe top-50 terkini menimbulkan survivorship bias.</p>`;
+    els.results.innerHTML = `<div class="metric-grid"><div><span>RETURN BERSIH</span><b class="${rClass}">${result.returnPct >= 0 ? '+' : ''}${result.returnPct.toFixed(2)}%</b><small>${formatUSDT(result.final)} USDT akhir</small></div><div><span>MAX DRAWDOWN</span><b class="negative">-${result.maxDrawdownPct.toFixed(2)}%</b><small>peak-to-trough</small></div><div><span>TRADE SELESAI</span><b>${result.trades}</b><small>round-trip</small></div><div><span>BUY &amp; HOLD</span><b class="${bClass}">${result.buyHoldPct >= 0 ? '+' : ''}${result.buyHoldPct.toFixed(2)}%</b><small>periode dan biaya sama</small></div></div><div class="chart-wrap">${makeEquityChart(result.equity, els.pair.value)}</div><p class="chart-text">Ekuitas: ${formatUSDT(parameters.capital)} → ${formatUSDT(result.final)} USDT. ${result.equity.length.toLocaleString('id-ID')} observasi; grafik diringkas untuk tampilan.</p><p class="chart-text">Periode diminta: ${parameters.years} tahun sejak ${escapeHTML(requestedDate)}. Periode aktual: ${escapeHTML(firstDate)}–${escapeHTML(lastDate)}.${adjusted ? ` Awal digeser ke ${escapeHTML(firstDate)} karena data/warm-up sebelumnya tidak tersedia.` : ''}</p><section class="report-section" aria-labelledby="trade-stats-title"><div class="report-heading"><h3 id="trade-stats-title">Statistik transaksi</h3><span>${result.trades.toLocaleString('id-ID')} trade · net setelah fee/slippage</span></div><div class="report-metrics">${statsCards}</div></section><section class="report-section" aria-labelledby="daily-title"><div class="report-heading"><h3 id="daily-title">Performa harian</h3><span>${result.daily.length.toLocaleString('id-ID')} hari · tanggal UTC</span></div><p class="report-meta">Perubahan ekuitas harian mencakup posisi terbuka mark-to-market; P&amp;L realized menjumlahkan trade yang ditutup pada tanggal tersebut. Hari pertama dibandingkan dengan modal awal.</p><div class="report-scroll" role="region" aria-label="Tabel performa harian, geser horizontal untuk kolom lainnya" tabindex="0"><table class="report-table"><caption class="sr-only">Performa harian dalam UTC, termasuk trade ditutup, realized P&amp;L, perubahan ekuitas, dan persentase.</caption><thead><tr><th scope="col">Tanggal UTC</th><th scope="col" class="number-cell">Trade tutup</th><th scope="col" class="number-cell">Realized P&amp;L</th><th scope="col" class="number-cell">Perubahan ekuitas</th><th scope="col" class="number-cell">Ekuitas %</th></tr></thead><tbody>${dailyRows || '<tr><td colspan="5">Belum ada observasi harian.</td></tr>'}</tbody></table></div></section><section class="report-section" aria-labelledby="journal-title"><div class="report-heading"><h3 id="journal-title">Jurnal trade</h3><span>${result.trades.toLocaleString('id-ID')} total · terbaru di atas</span></div><p class="report-meta">Harga fill sudah memasukkan slippage. P&amp;L dan return bersih memasukkan fee kedua sisi. Waktu jurnal ditampilkan dalam UTC.</p><div class="report-scroll" role="region" aria-label="Jurnal transaksi, geser horizontal untuk kolom lainnya" tabindex="0"><table class="report-table"><caption class="sr-only">Jurnal transaksi dengan waktu, harga fill, P&amp;L bersih, return, durasi, dan alasan keluar.</caption><thead><tr><th scope="col">Masuk UTC</th><th scope="col">Keluar UTC</th><th scope="col" class="number-cell">Harga masuk</th><th scope="col" class="number-cell">Harga keluar</th><th scope="col" class="number-cell">P&amp;L net</th><th scope="col" class="number-cell">Return</th><th scope="col">Durasi</th><th scope="col">Alasan keluar</th></tr></thead><tbody>${tradeRows || '<tr><td colspan="8">Tidak ada trade selesai pada periode ini.</td></tr>'}</tbody></table></div>${result.trades > maxRows ? `<p class="report-meta">Menampilkan ${maxRows} dari ${result.trades.toLocaleString('id-ID')} trade terbaru; seluruh transaksi tetap dihitung dalam metrik.</p>` : ''}</section><p class="result-source">Strategi ${currentFamily().toUpperCase()}: ${escapeHTML(strategyName)}. Sumber candle: ${escapeHTML(sources.signal.source)} (${labelTF(signalTF)}) dan ${escapeHTML(sources.confirm.source)} (${labelTF(confirmTF)}); diambil ${new Date(sources.signal.fetchedAt).toLocaleString('id-ID')}. Candle lengkap, ${firstDate}–${lastDate}. Sinyal pada close diuji pada open candle berikutnya. Fee ${parameters.fee}% dan slippage ${parameters.slippage}% per sisi. Buy &amp; hold memakai rentang dan biaya sama. Universe top-50 terkini menimbulkan survivorship bias.</p>`;
   }
   function showBacktestError(message) {
     els.results.innerHTML = `<div class="result-error" role="alert">Backtest tidak tersedia: ${escapeHTML(message)}</div>`;
@@ -731,15 +891,17 @@
     }
     backtestBusy = true;
     els.run.disabled = true;
+    els.run.setAttribute('aria-busy', 'true');
     els.run.textContent = 'Menyiapkan akuisisi…';
     els.signal.textContent =
       'Mengambil candle historis MEXC; hasil dihitung setelah coverage dan OHLC lolos validasi.';
     try {
       const parameters = inputs();
-      const config = selectedStrategyConfig();
+      const spec = buildStrategySpec();
+      const config = currentFamily() === 'single' ? selectedStrategyConfig() : {};
       const signalTF = els.signalTF.value;
       const confirmTF = els.confirmTF.value;
-      const warmup = Indicators.requiredWarmup(els.strategy.value, config);
+      const warmup = StrategyRuntime.requiredWarmup(spec);
       const signalBounds = periodBounds(parameters.years, signalTF, warmup);
       const confirmBounds = periodBounds(parameters.years, confirmTF, warmup);
       let completedPages = 0;
@@ -787,7 +949,7 @@
         signalCandles,
         confirmCandles,
         windowStart,
-        els.strategy.value,
+        spec,
         config,
         parameters,
         signalTF,
@@ -814,6 +976,7 @@
       announce(message);
     } finally {
       backtestBusy = false;
+      els.run.removeAttribute('aria-busy');
       els.run.innerHTML = 'Jalankan backtest <span aria-hidden="true">↗</span>';
       updateReady();
     }
@@ -821,11 +984,13 @@
 
   async function updateSelectedSignal() {
     const requestId = ++signalRequestId;
-    if (!els.pair.value || !els.strategy.value || !parametersValid() || !timeframeValid()) return;
+    if (!els.pair.value || !strategyReady() || !timeframeValid()) return;
     const symbol = els.pair.value;
     const config = selectedStrategyConfig();
+    const spec = buildStrategySpec();
     const signalTF = els.signalTF.value;
     const confirmTF = els.confirmTF.value;
+    els.signal.setAttribute('aria-busy', 'true');
     els.signal.textContent = `Menghitung sinyal ${symbol} · ${labelTF(signalTF)} / ${labelTF(confirmTF)}…`;
     try {
       const [sd, cd] = await Promise.all([
@@ -845,8 +1010,8 @@
           confirmTF,
           `konfirmasi ${labelTF(confirmTF)}`,
         );
-      const signals = calculateSignals(s, els.strategy.value, config);
-      const states = confirmationStates(c, els.strategy.value, config);
+      const signals = calculateSignals(s, spec, config);
+      const states = confirmationStates(c, spec, config);
       const i = s.length - 1;
       const confirmed = BacktestEngine.isConfirmed(
         c,
@@ -866,6 +1031,8 @@
     } catch (error) {
       if (requestId === signalRequestId)
         els.signal.textContent = `Sinyal ${symbol} tidak tersedia: ${apiFailureMessage(error)}`;
+    } finally {
+      if (requestId === signalRequestId) els.signal.removeAttribute('aria-busy');
     }
   }
 
@@ -901,7 +1068,21 @@
       els.signal.textContent = 'Pilih pasangan untuk menampilkan sinyal.';
     }
   });
-  els.strategy.addEventListener('change', renderStrategyParams);
+  els.refresh?.addEventListener('click', loadMarkets);
+  els.strategy.addEventListener('change', () => {
+    persistInput('strategy', els.strategy.value);
+    renderStrategyParams();
+  });
+  els.family.addEventListener('change', () => {
+    persistInput('strategy-family', els.family.value);
+    renderStrategyParams();
+  });
+  byId('composition-operator').addEventListener('change', () => {
+    persistInput(`composition-${currentFamily()}-operator`, byId('composition-operator').value);
+    syncStrategyRule();
+    updateReady();
+    updateSelectedSignal();
+  });
   els.form.addEventListener('input', updateReady);
   els.form.addEventListener('change', updateReady);
   if (byId('market-type')) {
@@ -933,8 +1114,15 @@
     if (byId('market-type')?.value === 'futures') window.BitPulseFuturesUI?.run(event);
     else executeBacktest();
   });
+  if (saved['strategy-family'] && ['single', 'double', 'triple'].includes(saved['strategy-family']))
+    els.family.value = saved['strategy-family'];
   renderStrategyParams();
-  window.BitPulseApp = Object.freeze({ updateReady, strategyReady });
+  window.BitPulseApp = Object.freeze({
+    updateReady,
+    strategyReady,
+    getStrategySpec: buildStrategySpec,
+    getStrategyWarmup: currentWarmup,
+  });
   updateReady();
   loadMarkets();
 })();

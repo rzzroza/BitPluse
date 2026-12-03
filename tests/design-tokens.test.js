@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
-const css = readFileSync(join(__dirname, '..', 'styles.css'), 'utf8');
+const css = readFileSync(join(__dirname, '..', 'src', 'styles.css'), 'utf8');
 
 function token(name, seen = new Set()) {
   assert.ok(!seen.has(name), `CSS token cycle at --${name}`);

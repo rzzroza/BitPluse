@@ -1389,6 +1389,11 @@ a {
     opacity: 0.42;
   }
 }
+@keyframes status-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
 .page-wrap {
   animation: page-enter 220ms var(--ease-out) both;
 }
@@ -1428,6 +1433,31 @@ a {
   background: var(--green);
   animation: status-pulse 1.2s linear infinite;
 }
+.status-note[aria-busy='true']::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--green);
+  animation: status-pulse 1.2s linear infinite;
+}
+.run-button[aria-busy='true']::before {
+  content: '';
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 8px;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -1px;
+  animation: status-spin 700ms linear infinite;
+}
+.empty-data-row[aria-busy='true'] td {
+  animation: status-pulse 1.2s ease-in-out infinite;
+}
 @media (hover: hover) and (pointer: fine) {
   .nav-link:hover {
     background: #222e28;
@@ -1463,6 +1493,11 @@ a {
     transform: none;
   }
   .tf-note[aria-busy='true']::before {
+    animation: none;
+  }
+  .status-note[aria-busy='true']::before,
+  .run-button[aria-busy='true']::before,
+  .empty-data-row[aria-busy='true'] td {
     animation: none;
   }
 }

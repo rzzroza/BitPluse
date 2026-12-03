@@ -36,12 +36,17 @@ function referencedAssets(htmlFile) {
 }
 
 function copyFile(relativePath) {
-  const source = path.resolve(root, relativePath);
-  if (!source.startsWith(`${root}${path.sep}`))
-    throw new Error(`Asset path escapes project root: ${relativePath}`);
-  if (!fs.existsSync(source) || !fs.statSync(source).isFile())
+  const candidates = [path.resolve(root, relativePath), path.resolve(root, 'src', relativePath)];
+  const source = candidates.find(
+    (candidate) => candidate.startsWith(`${root}${path.sep}`) && fs.existsSync(candidate),
+  );
+  if (!source)
+    throw new Error(`Referenced build asset is missing or escapes project root: ${relativePath}`);
+  if (!fs.statSync(source).isFile())
     throw new Error(`Referenced build asset is missing: ${relativePath}`);
   const destination = path.join(output, relativePath);
+  if (!destination.startsWith(`${output}${path.sep}`))
+    throw new Error(`Build asset destination escapes dist/: ${relativePath}`);
   fs.mkdirSync(path.dirname(destination), { recursive: true });
   fs.copyFileSync(source, destination);
 }

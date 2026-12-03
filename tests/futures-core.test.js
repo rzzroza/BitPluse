@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const F = require('../futures-core.js');
+const F = require('../src/futures-core.js');
 test('parses MEXC futures array candles in seconds and validates gaps and volume', () => {
   const x = F.parseCandles(
     [
@@ -209,6 +209,64 @@ test('settlement before entry is excluded; funding at next candle timestamp incl
     ],
   });
   assert.equal(r.tradeLog[0].funding, -10);
+});
+test('liquidation wipes isolated margin and trade PnL reconciles final capital', () => {
+  const candles = [
+    { time: 0, open: 100, high: 101, low: 99, close: 100, closeTime: 59 },
+    { time: 60, open: 100, high: 101, low: 99, close: 100, closeTime: 119 },
+    { time: 120, open: 100, high: 101, low: 40, close: 45, closeTime: 179 },
+  ];
+  const result = F.run({
+    candles,
+    signals: { enter: [true, false, false], exit: [false, false, false] },
+    capital: 1000,
+    leverage: 2,
+    fee: 0,
+    slippage: 0,
+    maintenanceMargin: 0.005,
+  });
+  assert.equal(result.final, 0);
+  assert.equal(result.tradeLog[0].exitReason, 'Likuidasi perkiraan (isolated, MMR asumsi)');
+  assert.equal(result.tradeLog[0].netPnl, -1000);
+  assert.equal(result.final, 1000 + result.tradeLog.reduce((sum, t) => sum + t.netPnl, 0));
+  assert.match(result.model, /estimasi/);
+});
+test('funding is settled through final close and excludes exact entry but includes exact exit', () => {
+  const candles = [
+    { time: 0, open: 100, high: 101, low: 99, close: 100, closeTime: 59 },
+    { time: 60, open: 100, high: 101, low: 99, close: 100, closeTime: 119 },
+    { time: 120, open: 100, high: 101, low: 99, close: 100, closeTime: 179 },
+  ];
+  const common = {
+    candles,
+    signals: { enter: [true, false, false], exit: [false, false, false] },
+    capital: 1000,
+    leverage: 1,
+    fee: 0,
+    slippage: 0,
+  };
+  const finalFunding = F.run({
+    ...common,
+    funding: [
+      { time: 60, rate: 0.01 },
+      { time: 90, rate: 0.01 },
+      { time: 150, rate: 0.01 },
+    ],
+  });
+  assert.equal(finalFunding.tradeLog[0].funding, -20);
+  assert.equal(finalFunding.final, 980);
+
+  const exitBoundary = F.run({
+    ...common,
+    signals: { enter: [true, false, false], exit: [false, true, false] },
+    funding: [{ time: 120, rate: 0.01 }],
+  });
+  assert.equal(exitBoundary.tradeLog[0].funding, -10);
+  assert.equal(exitBoundary.tradeLog[0].exitTime, 120);
+  assert.equal(
+    exitBoundary.final,
+    1000 + exitBoundary.tradeLog.reduce((sum, t) => sum + t.netPnl, 0),
+  );
 });
 test('rejects mismatched signal arrays and invalid candle data', () => {
   const c = [

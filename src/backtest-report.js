@@ -30,7 +30,13 @@
 
   function openPosition({ time, price, capital, feeRate, slippageRate }) {
     const entryPrice = price * (1 + slippageRate);
-    return Object.freeze({ entryTime: time, entryPrice, entryBasePrice: price, entryCapital: capital, quantity: capital / (entryPrice * (1 + feeRate)) });
+    return Object.freeze({
+      entryTime: time,
+      entryPrice,
+      entryBasePrice: price,
+      entryCapital: capital,
+      quantity: capital / (entryPrice * (1 + feeRate)),
+    });
   }
 
   function closePosition(position, { time, price, feeRate, slippageRate, reason }) {
@@ -44,11 +50,11 @@
         exitPrice,
         exitBasePrice: price,
         netPnl: proceeds - position.entryCapital,
-        netReturnPct: ((proceeds / position.entryCapital) - 1) * 100,
+        netReturnPct: (proceeds / position.entryCapital - 1) * 100,
         grossPnl: position.quantity * (price - position.entryBasePrice),
         durationMs: time - position.entryTime,
-        exitReason: reason
-      })
+        exitReason: reason,
+      }),
     });
   }
 
@@ -70,7 +76,8 @@
       }
     }
     const netPnl = list.reduce((sum, trade) => sum + trade.netPnl, 0);
-    const average = (items) => items.length ? items.reduce((sum, item) => sum + item.netPnl, 0) / items.length : null;
+    const average = (items) =>
+      items.length ? items.reduce((sum, item) => sum + item.netPnl, 0) / items.length : null;
     return Object.freeze({
       total: list.length,
       wins: winners.length,
@@ -79,17 +86,25 @@
       winRate: list.length ? (winners.length / list.length) * 100 : null,
       grossProfit,
       grossLoss,
-      profitFactor: grossLoss > 0 ? grossProfit / grossLoss : (grossProfit > 0 ? Infinity : null),
+      profitFactor: grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? Infinity : null,
       netPnl,
       averagePnl: list.length ? netPnl / list.length : null,
       averageWin: average(winners),
       averageLoss: average(losers),
-      largestWin: winners.length ? winners.reduce((largest, trade) => Math.max(largest, trade.netPnl), -Infinity) : null,
-      largestLoss: losers.length ? losers.reduce((largest, trade) => Math.min(largest, trade.netPnl), Infinity) : null,
-      averageReturnPct: list.length ? list.reduce((sum, trade) => sum + trade.netReturnPct, 0) / list.length : null,
-      averageDurationMs: list.length ? list.reduce((sum, trade) => sum + trade.durationMs, 0) / list.length : null,
+      largestWin: winners.length
+        ? winners.reduce((largest, trade) => Math.max(largest, trade.netPnl), -Infinity)
+        : null,
+      largestLoss: losers.length
+        ? losers.reduce((largest, trade) => Math.min(largest, trade.netPnl), Infinity)
+        : null,
+      averageReturnPct: list.length
+        ? list.reduce((sum, trade) => sum + trade.netReturnPct, 0) / list.length
+        : null,
+      averageDurationMs: list.length
+        ? list.reduce((sum, trade) => sum + trade.durationMs, 0) / list.length
+        : null,
       maxConsecutiveLosses,
-      currentLossStreak
+      currentLossStreak,
     });
   }
 

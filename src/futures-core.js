@@ -192,21 +192,23 @@
       maxDD = 0;
     const trades = [],
       equity = [{ time: candles[windowStart]?.time, value: capital }];
-    const close = (time, price, reason) => {
+    const close = (time, price, reason, wipeout = false) => {
       const p = pos,
         exit = price * (p.side === 'long' ? 1 - slippage : 1 + slippage),
         gross = p.qty * (p.side === 'long' ? exit - p.entry : p.entry - exit),
         exitFee = p.qty * exit * fee;
       const pnl = gross - p.entryFee - exitFee + p.funding;
-      cash = Math.max(0, p.margin + pnl);
+      const residual = Math.max(0, p.margin + pnl);
+      // Forced liquidation conservatively consumes all isolated margin; its log records that loss.
+      cash = wipeout ? 0 : residual;
       trades.push({
         side: p.side,
         entryTime: p.time,
         exitTime: time,
         entryPrice: p.entry,
         exitPrice: exit,
-        netPnl: cash - p.margin,
-        netReturnPct: (cash / p.margin - 1) * 100,
+        netPnl: (wipeout ? 0 : residual) - p.margin,
+        netReturnPct: ((wipeout ? 0 : residual) / p.margin - 1) * 100,
         durationMs: time - p.time,
         exitReason: reason,
         funding: p.funding,
@@ -232,23 +234,26 @@
       };
       cash = 0;
     };
+    const settleThrough = (position, endTime, markPrice) => {
+      for (const f of fund) {
+        if (f.time > position.time && f.time <= endTime && f.time > position.lastFunding) {
+          position.funding +=
+            position.qty * markPrice * f.rate * (position.side === 'long' ? -1 : 1);
+          position.lastFunding = f.time;
+        }
+      }
+    };
     for (let i = windowStart; i < candles.length - 1; i++) {
       const n = candles[i + 1];
       if (pos) {
-        for (const f of fund)
-          if (f.time > pos.time && f.time <= n.time && f.time > pos.lastFunding) {
-            pos.funding +=
-              pos.qty * (n.open || pos.entry) * f.rate * (pos.side === 'long' ? -1 : 1);
-            pos.lastFunding = f.time;
-          }
+        settleThrough(pos, n.time, n.open || pos.entry);
         const adverse = pos.side === 'long' ? n.low : n.high;
         const liq =
           pos.side === 'long'
             ? pos.entry * (1 - 1 / leverage + maintenanceMargin)
             : pos.entry * (1 + 1 / leverage - maintenanceMargin);
         if ((pos.side === 'long' && adverse <= liq) || (pos.side === 'short' && adverse >= liq)) {
-          close(n.time, liq, 'Likuidasi perkiraan (isolated, MMR asumsi)');
-          cash = 0;
+          close(n.time, liq, 'Likuidasi perkiraan (isolated, MMR asumsi)', true);
         } else if (
           direction === 'auto'
             ? (pos.side === 'long' && signals.exit[i]) || (pos.side === 'short' && signals.enter[i])
@@ -282,6 +287,7 @@
     }
     if (pos) {
       const last = candles.at(-1);
+      settleThrough(pos, last.closeTime, last.close);
       close(last.closeTime, last.close, 'Akhir periode');
       equity[equity.length - 1].time = last.closeTime;
       equity[equity.length - 1].value = cash;

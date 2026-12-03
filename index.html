@@ -15,6 +15,8 @@
     <script src="/candle-store.js" defer></script>
     <script src="/backtest-report.js" defer></script>
     <script src="/indicator-core.js" defer></script>
+    <script src="/indicator-extensions.js" defer></script>
+    <script src="/strategy-runtime.js" defer></script>
     <script src="/backtest-engine.js" defer></script>
     <script src="/futures-core.js" defer></script>
     <script src="/futures-app.js" defer></script>
@@ -89,6 +91,14 @@
                 </div>
                 <div class="table-actions">
                   <span class="universe-count" id="pair-count">— PAIR</span>
+                  <button
+                    class="refresh-button"
+                    id="refresh-markets"
+                    type="button"
+                    aria-label="Perbarui snapshot market"
+                  >
+                    Perbarui
+                  </button>
                 </div>
               </div>
               <p id="refresh-note" class="status-note" role="status" aria-live="polite">
@@ -152,7 +162,7 @@
                       </select>
                     </div>
                     <div>
-                      <label class="field-label" for="f-timeframe">Timeframe futures</label
+                      <label class="field-label" for="f-timeframe">Timeframe sinyal Futures</label
                       ><select id="f-timeframe">
                         <option value="15m">15 menit</option>
                         <option value="1h">1 jam</option>
@@ -160,7 +170,19 @@
                         <option value="1d">1 hari</option>
                       </select>
                     </div>
+                    <div>
+                      <label class="field-label" for="f-confirm-tf">Timeframe konfirmasi</label
+                      ><select id="f-confirm-tf">
+                        <option value="15m">15 menit</option>
+                        <option value="1h">1 jam</option>
+                        <option value="4h" selected>4 jam</option>
+                        <option value="1d">1 hari</option>
+                      </select>
+                    </div>
                   </div>
+                  <p class="tf-note" id="f-tf-note">
+                    Konfirmasi hanya memakai candle yang sudah selesai pada waktu sinyal.
+                  </p>
                   <p class="tf-note direction-note">
                     Auto: saat flat, sinyal masuk membuka Long (jika sinyal bentrok, Long
                     prioritas); sinyal lawan membalik posisi pada open candle berikutnya. Satu
@@ -262,14 +284,15 @@
                     aria-describedby="strategy-family-note"
                   >
                     <option value="single" selected>Single · satu indikator</option>
-                    <option value="double" disabled>Double · dua indikator (belum aktif)</option>
-                    <option value="triple" disabled>Triple · tiga indikator (belum aktif)</option>
+                    <option value="double">Double · dua indikator</option>
+                    <option value="triple">Triple · tiga indikator</option>
                   </select>
                   <p class="tf-note strategy-family-note" id="strategy-family-note">
-                    Single aktif. Double dan Triple belum menggabungkan aturan; keduanya disiapkan
-                    untuk pengembangan berikutnya.
+                    Gabungkan status bullish indikator dengan logika AND atau OR; entry/exit terjadi
+                    saat status gabungan berbalik. Korelasi bukan bukti profit.
                   </p>
-                  <label class="field-label" for="strategy-select">Indikator Single</label
+                  <label class="field-label" id="strategy-label" for="strategy-select"
+                    >Indikator Single</label
                   ><select id="strategy-select" name="strategy" required>
                     <option value="">Pilih satu indikator</option>
                     <optgroup label="Single · 1 indikator">
@@ -291,6 +314,23 @@
                       <option value="sma">SMA crossover · cepat / lambat (dipertahankan)</option>
                     </optgroup>
                   </select>
+                  <div id="composition-controls" hidden>
+                    <div>
+                      <label class="field-label" for="composition-operator"
+                        >Gabungkan kondisi</label
+                      >
+                      <select id="composition-operator">
+                        <option value="and" selected>AND · semua bullish</option>
+                        <option value="or">OR · minimal satu bullish</option>
+                      </select>
+                    </div>
+                    <div id="composition-components" class="composition-components"></div>
+                    <p class="tf-note" id="composition-rule">
+                      Aturan membaca status bullish tiap candle yang sudah selesai; entry saat
+                      status gabungan berubah ke bullish, exit saat berubah ke bearish. Parameter
+                      tiap indikator dapat diatur terpisah.
+                    </p>
+                  </div>
                   <div id="strategy-params" class="strategy-params" aria-live="polite"></div>
                 </div>
                 <div id="spot-only-controls">
@@ -425,13 +465,15 @@
             <div>
               <h2 id="method-title">Cakupan & metodologi</h2>
               <p>
-                Single aktif dengan 15 indikator; Double dan Triple belum tersedia. Setiap indikator
-                menampilkan aturan dan parameter aktif. Konfirmasi memakai candle lengkap timeframe
-                lebih tinggi; sinyal close diuji pada open candle berikutnya. RSI divergence
-                menunggu pivot kanan terkonfirmasi. VWAP/VPVR adalah aproksimasi OHLCV, bukan data
-                transaksi per harga. Universe top-100 terkini memiliki survivorship bias.
-                Fee/slippage adalah input per sisi; model tidak mencakup order book, dampak pasar,
-                atau kualitas fill. Tidak ada eksekusi order.
+                Single mencakup 15 indikator inti, 10 tambahan, dan SMA lama; Double/Triple
+                menggabungkan status bullish dengan AND/OR. Setiap indikator menampilkan aturan dan
+                parameter aktif. Funding+OI dan MVRV nonaktif karena histori point-in-time belum
+                tersedia. Konfirmasi memakai candle lengkap timeframe lebih tinggi; sinyal close
+                diuji pada open candle berikutnya. RSI divergence menunggu pivot kanan
+                terkonfirmasi. VWAP/VPVR adalah aproksimasi OHLCV, bukan data transaksi per harga.
+                Universe top-100 terkini memiliki survivorship bias. Fee/slippage adalah input per
+                sisi; model tidak mencakup order book, dampak pasar, atau kualitas fill. Tidak ada
+                eksekusi order.
               </p>
             </div>
             <span class="method-frequency">MULTI · 1m–1d</span>

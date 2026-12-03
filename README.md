@@ -1,6 +1,6 @@
 # BitPulse — Riset Pasar MEXC
 
-BitPulse menyediakan pemantauan hingga 100 pasangan Spot USDT dengan volume quote 24 jam tertinggi, serta backtest historis Spot dan Futures USDT Perpetual MEXC. Aplikasi ini hanya untuk riset: tidak memiliki login exchange, API key, endpoint privat, maupun fungsi untuk membuat, mengubah, atau membatalkan order. Halaman Perdagangan Riil merupakan penanda fitur yang belum dibangun.
+BitPulse menyediakan pemantauan hingga 50 pasangan Spot USDT dengan volume quote 24 jam tertinggi, serta backtest historis Spot dan Futures USDT Perpetual MEXC. Aplikasi ini hanya untuk riset: tidak memiliki login exchange, API key, endpoint privat, maupun fungsi untuk membuat, mengubah, atau membatalkan order. Halaman Perdagangan Riil merupakan penanda fitur yang belum dibangun.
 
 ## Halaman
 
@@ -33,7 +33,7 @@ Tes juga mencakup parser candle futures, pendanaan, arah long/short, fee dan bat
 ## Cara kerja mesin
 
 1. **Daftar pasar** meminta `GET /api/mexc?kind=markets`. Proxy mengakses ticker 24 jam publik MEXC, memilih simbol berakhiran `USDT`, menormalisasi perubahan harga menjadi persen, mengurutkan menurut `quoteVolume`, lalu mengembalikan paling banyak 100 pasangan. Volume yang dipakai adalah quote volume USDT.
-2. **Pemilihan pair dan strategi** mengisi parameter riset. Komposisi **Single** aktif dan menjalankan satu indikator per backtest. **Double** dan **Triple** hanya tampil sebagai pilihan yang dinonaktifkan untuk pengembangan berikutnya; keduanya belum menggabungkan indikator dan tidak boleh dianggap tersedia. Lima belas indikator Single yang diminta tersedia dengan parameter awal dan aturan berikut; SMA crossover lama dipertahankan sebagai pilihan tambahan.
+2. **Pemilihan pair dan strategi** mengisi parameter riset. **Single** menjalankan satu indikator; **Double** dan **Triple** menyusun dua atau tiga status bullish dengan AND/OR. Sinyal komposit masuk saat kondisi gabungan berubah menjadi bullish dan keluar saat berubah bearish. Katalog mencakup 15 indikator inti, 10 indikator Single tambahan, 22 opsi tren/MA Double, serta SMA crossover lama. Funding+OI dan MVRV tetap nonaktif sampai tersedia data historis point-in-time. Kombinasi indikator, popularitas, atau formula tidak membuktikan profitabilitas.
 3. **Aturan indikator Single** memakai candle OHLCV yang sudah tersedia:
    - **EMA 50/200:** entry ketika EMA50 menembus EMA200 ke atas dengan close di atas EMA200; exit pada crossover turun. Konfirmasi bullish: EMA50 > EMA200.
    - **Donchian 20/55:** entry ketika close menembus high tertinggi 20 candle sebelumnya; exit ketika close turun di bawah low terendah 55 candle sebelumnya. Candle pemicu tidak dimasukkan ke kanal.
@@ -50,7 +50,7 @@ Tes juga mencakup parser candle futures, pendanaan, arah long/short, fee dan bat
    - **Stochastic 14/3/3:** entry saat %K melintasi %D ke atas setelah %K sebelumnya ≤ 20; exit saat %K melintasi %D ke bawah.
    - **OBV:** OBV standar mengikuti arah perubahan close; entry/exit ketika OBV melintasi SMA(20) ke atas/bawah.
    - **Keltner Channel 20/10/2:** entry ketika close menembus upper channel EMA(20) + 2 × ATR(10); exit saat close turun di bawah EMA tengah.
-4. **Konfirmasi multi-timeframe** menyediakan timeframe sinyal dan timeframe konfirmasi 1m, 5m, 15m, 30m, 1h, 4h, atau 1d; default 15m dan 4h. Konfirmasi harus sama atau lebih tinggi dan memakai kondisi bullish dari indikator Single yang sama. Hanya candle konfirmasi yang sudah selesai pada waktu keputusan yang boleh dipakai. Sinyal exit berasal dari timeframe sinyal.
+4. **Konfirmasi multi-timeframe** Spot menyediakan timeframe sinyal dan konfirmasi 1m–1d; default 15m/4h. Futures menyediakan 15m, 1h, 4h, dan 1d; default sinyal 15m dan konfirmasi 4h. Timeframe konfirmasi harus sama atau lebih tinggi dan memakai status indikator/strategi yang sama. Hanya candle yang sudah selesai pada waktu keputusan digunakan. Spot long-only; Futures mendukung Auto Long/Short, Long saja, dan Short saja. Futures membebankan funding historis pada settlement saat posisi terbuka.
 5. **Data candle** diminta melalui `GET /api/mexc?kind=klines&symbol=...&interval=...&limit=500&startTime=...&endTime=...`. Handler hanya menerima interval yang diizinkan dan limit 1–500; URL upstream selalu host resmi MEXC. Setiap request dibatasi ke jendela maksimal 500 candle. Candle yang berhasil diambil disimpan lokal di IndexedDB per pair/timeframe; halaman historis lengkap dilewati pada run berikutnya, sedangkan halaman paling baru disegarkan. Prefix kosong dicatat sementara agar pencarian awal histori tidak mengulang request yang sama. Jika tanggal awal mendahului histori pair, candle pertama yang tersedia dapat menjadi awal data; candle yang belum selesai dikeluarkan.
 6. **Eksekusi hipotetis** terjadi pada open candle berikutnya setelah sinyal terbentuk pada close. Model Spot hanya Long, tanpa leverage atau Short; fee dan slippage diterapkan per sisi. Futures Auto saat flat membuka Long saat ada sinyal entry (Long diprioritaskan jika sinyal entry dan exit bersamaan), lalu membalik posisi Long↔Short saat sinyal berlawanan; hanya satu posisi dan satu pool modal yang dipakai. Mode Long-only dan Short-only juga tersedia. Margin isolated, leverage 1–5×, fee/slippage, serta funding historis dihitung bersama oleh engine. Model tidak mensimulasikan order nyata, order book, pembulatan ukuran kontrak, dampak pasar, atau kualitas fill.
 7. **Pemeriksaan data dan warm-up** memvalidasi OHLC, alignment waktu, warm-up untuk indikator pada kedua timeframe, gap internal, dan candle lengkap terakhir. Backtest dimulai pada candle pertama yang masih memiliki warm-up memadai. Prefix tanpa histori dapat dilewati, tetapi gap internal atau akhir data tidak lengkap menolak run. Tidak ada harga sintetis.
@@ -73,14 +73,13 @@ Request browser dan proxy dijadwalkan satu per satu dengan jeda konservatif 100 
 
 ## Berkas utama
 
-- `index.html`, `styles.css`, `app.js`, `futures-app.js` — halaman Backtest terpadu, pemilihan parameter, status sinyal, validasi periode, dan laporan.
-- `indicator-core.js` — metadata, parameter/default, validasi, warm-up, status bullish, dan kalkulasi sinyal seluruh indikator Single; dapat dipakai browser maupun Node.
-- `futures-core.js` — parser candle kontrak, normalisasi funding, perhitungan futures transparan. `backtest-engine.js`, `backtest-report.js` — konfirmasi candle selesai, fill/posisi/biaya, statistik trade, dan performa harian.
-- `history-core.js`, `candle-store.js` — pagination/cakupan histori dan cache IndexedDB on-demand.
+- `index.html`, `trading.html` — halaman publik; URL aset tetap memakai nama root demi kompatibilitas.
+- `src/` — CSS, UI browser, katalog indikator/ekstensi, runtime strategi, engine Spot/Futures, serta histori/cache.
 - `api/mexc.js` — proxy serverless GET-only untuk ticker/candle Spot dan data publik kontrak/funding MEXC.
+- `scripts/build.js`, `dev-server.js` — build statis dan preview lokal yang memetakan URL publik ke sumber `src/`.
 - `tests/*.test.js` — regression tests Node untuk indikator, backtest, histori, report, dan batas/error proxy.
-- `dev-server.js`, `manus-routes.json` — Preview lokal dan daftar route halaman.
-- `plan.md`, `TODO.md`, `research-notes.md` — keputusan implementasi, kriteria outcome, dan catatan riset.
+- `manus-routes.json`, `vercel.json` — manifest route dan konfigurasi build, route, header keamanan.
+- `docs/` — rencana, TODO, brand spec, catatan riset, dan sintesis indikator.
 
 ## Futures: batas model
 

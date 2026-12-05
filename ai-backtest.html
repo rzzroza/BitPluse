@@ -12,6 +12,7 @@
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="stylesheet" href="/styles.css" />
     <script src="/ai-backtest.js" defer></script>
+    <script src="/ai-backtest-trials.js" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#main-content">Langsung ke konten utama</a>
@@ -183,7 +184,7 @@
               <div class="ai-section-head">
                 <div>
                   <p class="eyebrow">KANDIDAT PUBLIK</p>
-                  <h2 id="leaderboard-title">Leaderboard</h2>
+                  <h2 id="leaderboard-title">Top 10 leaderboard</h2>
                 </div>
               </div>
               <div class="ai-filters" aria-label="Filter kandidat">
@@ -246,6 +247,52 @@
                 METRIK PUBLIK · SNAPSHOT TERKONTROL · DETAIL DATA TETAP PRIVAT
               </p>
             </article>
+          </section>
+
+          <section class="ai-archive" aria-labelledby="ai-archive-title">
+            <div class="ai-section-head">
+              <div>
+                <p class="eyebrow">ARSIP PUBLIK · SEMUA STATUS</p>
+                <h2 id="ai-archive-title">Riwayat seluruh pengujian</h2>
+              </div>
+              <span class="ai-report-time" id="ai-archive-total">MEMUAT ARSIP</span>
+            </div>
+            <p id="ai-archive-note" class="ai-archive-note">
+              Histori lama yang tidak pernah diterbitkan ke arsip tidak dapat direkonstruksi.
+            </p>
+            <div
+              class="ai-table-wrap"
+              tabindex="0"
+              aria-label="Arsip semua hasil pengujian, dapat digulir horizontal"
+            >
+              <table class="ai-table ai-archive-table">
+                <thead>
+                  <tr>
+                    <th scope="col">WAKTU</th>
+                    <th scope="col">STRATEGI / KONFIGURASI</th>
+                    <th scope="col">STATUS</th>
+                    <th scope="col">RETURN</th>
+                    <th scope="col">BUY &amp; HOLD</th>
+                    <th scope="col">MAX DD</th>
+                    <th scope="col">OOS</th>
+                    <th scope="col">SKOR</th>
+                    <th scope="col">TRADE</th>
+                  </tr>
+                </thead>
+                <tbody id="ai-archive-body" aria-live="polite">
+                  <tr>
+                    <td colspan="9" class="ai-empty-cell">
+                      <strong>Memuat arsip pengujian…</strong>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <nav class="ai-pagination" aria-label="Navigasi arsip pengujian">
+              <button id="ai-archive-prev" type="button" disabled>Sebelumnya</button>
+              <span id="ai-archive-page" aria-live="polite">—</span>
+              <button id="ai-archive-next" type="button" disabled>Berikutnya</button>
+            </nav>
           </section>
 
           <section class="method-note ai-method" aria-labelledby="ai-method-title">

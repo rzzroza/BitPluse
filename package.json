@@ -6,8 +6,8 @@
   "scripts": {
     "test": "node --test tests/*.test.js",
     "build": "npm run test && node scripts/build.js",
-    "format": "prettier --write index.html trading.html dev-server.js src/*.js src/styles.css tests/*.test.js scripts/build.js package.json && prettier --parser html --write icon.svg",
-    "format:check": "prettier --check index.html trading.html dev-server.js src/*.js src/styles.css tests/*.test.js scripts/build.js package.json && prettier --parser html --check icon.svg"
+    "format": "prettier --write index.html trading.html ai-backtest.html dev-server.js api/ai-backtest-trials.js src/*.js src/styles.css tests/*.test.js scripts/build.js package.json && prettier --parser html --write icon.svg",
+    "format:check": "prettier --check index.html trading.html ai-backtest.html dev-server.js api/ai-backtest-trials.js src/*.js src/styles.css tests/*.test.js scripts/build.js package.json && prettier --parser html --check icon.svg"
   },
   "engines": {
     "node": ">=20"

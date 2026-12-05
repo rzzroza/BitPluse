@@ -34,8 +34,25 @@
       headers: { Accept: 'application/json' },
       cache: 'no-store',
     });
-    const d = await r.json();
-    if (!r.ok) throw Error(d.error || `HTTP ${r.status}`);
+    const raw = await r.text();
+    let d = {};
+    try {
+      d = raw ? JSON.parse(raw) : {};
+    } catch {
+      /* Hosting gateways can return HTML or an empty body instead of JSON. */
+    }
+    if (!r.ok) {
+      const error = new Error(
+        d.error || (r.status === 500
+          ? 'API endpoint returned HTTP 500; server-side /api/mexc may be unavailable.'
+          : `Permintaan MEXC gagal (HTTP ${r.status}).`),
+      );
+      error.status = r.status;
+      error.retryAfter = r.headers.get('Retry-After');
+      throw error;
+    }
+    if (!raw || !raw.trim() || typeof d !== 'object' || d === null || Array.isArray(d))
+      throw Error('Respons API MEXC kosong atau bukan JSON objek yang valid.');
     return d;
   }
   function config() {
@@ -272,9 +289,14 @@
           : 'Backtest selesai. Angka hanya simulasi berdasarkan data publik dan asumsi yang ditampilkan.',
       );
     } catch (err) {
-      note(`Simulasi ditolak: ${err.message}`);
+      const retrySeconds = Number(err.retryAfter);
+      const retryNote = Number.isFinite(retrySeconds) && retrySeconds > 0
+        ? ` MEXC meminta jeda sekitar ${Math.ceil(retrySeconds)} detik sebelum mencoba lagi.`
+        : '';
+      const errorMessage = `${err.message}${retryNote}`;
+      note(`Simulasi ditolak: ${errorMessage}`);
       $('results-content').innerHTML =
-        `<div class="result-error" role="alert">${String(err.message).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])}</div>`;
+        `<div class="result-error" role="alert">${String(errorMessage).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])}</div>`;
       $('result-period').textContent = 'RUN DITOLAK';
     } finally {
       runBusy = false;

@@ -28,3 +28,12 @@ test('Futures run preserves bounded fetches, reports assumptions, and restores b
   assert.match(source, /MMR .*asumsi untuk likuidasi isolated/);
   assert.match(source, /fee .*%\/sisi, slippage .*%\/sisi/);
 });
+
+test('Futures API client handles non-JSON gateway errors and exposes Retry-After', () => {
+  assert.match(source, /const raw = await r\.text\(\)/);
+  assert.match(source, /catch \{\s*\/\* Hosting gateways can return HTML or an empty body instead of JSON\. \*\//);
+  assert.match(source, /error\.retryAfter = r\.headers\.get\('Retry-After'\)/);
+  assert.match(source, /Respons API MEXC kosong atau bukan JSON objek yang valid/);
+  assert.match(source, /MEXC meminta jeda sekitar/);
+  assert.match(source, /Number\.isFinite\(retrySeconds\)/);
+});

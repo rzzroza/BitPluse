@@ -18,7 +18,7 @@ Katalog mencakup 15 indikator inti, 10 Single tambahan, 22 strategi Double tren/
 - `scripts/build.js`: menyalin halaman dan aset yang dirujuk ke `dist/`, mempertahankan nama URL publik walau sumbernya berada di `src/`.
 - `dev-server.js`: preview lokal dengan route halaman serta proxy yang sama.
 - `tests/`: kontrak indikator, prefix-invariance, biaya/funding, kausalitas, UI, route/API dan batas request.
-- `docs/`: brand spec, TODO, catatan riset dan sintesis indikator.
+- `docs/`: brand spec, arsitektur ini, metodologi AI Backtest, dan sintesis indikator.
 
 `vercel.json` mempertahankan fungsi API, rewrite `/trading`, CSP same-origin, dan security headers yang telah disetujui. Aturan firewall project dikelola di Vercel, bukan di repo; perubahan ini tidak mengubahnya.
 

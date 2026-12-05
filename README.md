@@ -93,7 +93,7 @@ Request browser dan proxy dijadwalkan satu per satu dengan jeda konservatif 100 
 - `scripts/build.js`, `dev-server.js` — build statis dan preview lokal yang memetakan URL publik ke sumber `src/`.
 - `tests/*.test.js` — regression tests Node untuk indikator, backtest, histori, report, dan batas/error proxy.
 - `manus-routes.json`, `vercel.json` — manifest route dan konfigurasi build, route, header keamanan.
-- `docs/` — rencana, TODO, brand spec, catatan riset, dan sintesis indikator.
+- `docs/` — arah brand, arsitektur, metodologi AI Backtest, dan riset indikator.
 
 ## Futures: batas model
 

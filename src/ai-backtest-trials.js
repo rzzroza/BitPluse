@@ -33,7 +33,7 @@
     if (!data.candidates.length) {
       const row = document.createElement('tr');
       const td = document.createElement('td');
-      td.colSpan = 9;
+      td.colSpan = 10;
       td.className = 'ai-empty-cell';
       td.textContent = 'Belum ada pengujian di arsip.';
       row.append(td);
@@ -42,6 +42,7 @@
     for (const item of data.candidates) {
       const row = document.createElement('tr');
       cell(row, date(item.createdAt));
+      cell(row, item.interval || '1d');
       cell(
         row,
         `${item.name} · ${item.family.toUpperCase()} · ${JSON.stringify(item.configuration)}`,
@@ -76,10 +77,14 @@
     if (busy || document.visibilityState !== 'visible') return;
     busy = true;
     try {
-      const response = await fetch(`/api/ai-backtest-trials?limit=${limit}&offset=${offset}`, {
-        headers: { Accept: 'application/json' },
-        cache: 'no-store',
-      });
+      const interval = byId('ai-archive-timeframe-filter')?.value || 'all';
+      const response = await fetch(
+        `/api/ai-backtest-trials?limit=${limit}&offset=${offset}&interval=${encodeURIComponent(interval)}`,
+        {
+          headers: { Accept: 'application/json' },
+          cache: 'no-store',
+        },
+      );
       const data = await response.json();
       if (
         !response.ok ||
@@ -99,7 +104,7 @@
         'Arsip tidak dapat dimuat sekarang. Tidak ada hasil yang dipotong atau direka; coba lagi pada siklus berikutnya.';
       if (total === 0) {
         const td = document.createElement('td');
-        td.colSpan = 9;
+        td.colSpan = 10;
         td.className = 'ai-empty-cell';
         td.textContent = 'Arsip pengujian belum dapat dimuat.';
         const row = document.createElement('tr');
@@ -116,6 +121,11 @@
   });
   byId('ai-archive-next')?.addEventListener('click', () => {
     offset = Math.min(Math.max(0, total - 1), offset + limit);
+    load();
+  });
+  byId('ai-archive-timeframe-filter')?.addEventListener('change', () => {
+    offset = 0;
+    total = 0;
     load();
   });
   load();

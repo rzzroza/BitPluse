@@ -23,6 +23,7 @@ const simpleText = (s, max) =>
   typeof s === 'string' && s.length > 0 && s.length <= max && !/[\u0000-\u001f\u007f]/.test(s);
 const families = new Set(['single', 'double', 'triple']);
 const statuses = new Set(['qualified', 'below_minimum_trades', 'not_computable']);
+const intervals = new Set(['15m', '1h', '4h', '1d']);
 
 function safeCandidate(c) {
   if (
@@ -31,6 +32,7 @@ function safeCandidate(c) {
     Array.isArray(c) ||
     !/^[a-f0-9]{64}$/.test(c.id || '') ||
     !families.has(c.family) ||
+    (c.interval !== undefined && !intervals.has(c.interval)) ||
     !simpleText(c.name, 160) ||
     !c.configuration ||
     typeof c.configuration !== 'object' ||
@@ -49,6 +51,7 @@ function safeCandidate(c) {
   if (!configuration) return null;
   return {
     id: c.id,
+    interval: c.interval ?? '1d',
     family: c.family,
     name: c.name,
     configuration,
@@ -122,6 +125,7 @@ function safeIndex(v) {
       !/^trials\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.json$/.test(file) ||
       !validDate(b.createdAt) ||
       !families.has(b.stage) ||
+      (b.interval !== undefined && !intervals.has(b.interval)) ||
       !integer(b.candidateCount, MAX_CANDIDATES) ||
       !integer(b.qualifiedCount, b.candidateCount)
     )
@@ -134,6 +138,7 @@ function safeIndex(v) {
       file,
       createdAt: b.createdAt,
       stage: b.stage,
+      interval: b.interval ?? '1d',
       candidateCount: b.candidateCount,
       qualifiedCount: b.qualifiedCount,
     });
@@ -153,6 +158,7 @@ function safeBatch(v, meta) {
     v.batchId !== meta.batchId ||
     v.createdAt !== meta.createdAt ||
     v.stage !== meta.stage ||
+    (v.interval !== undefined && v.interval !== meta.interval) ||
     v.candidateCount !== meta.candidateCount ||
     v.qualifiedCount !== meta.qualifiedCount ||
     !Array.isArray(v.candidates) ||
@@ -165,6 +171,7 @@ function safeBatch(v, meta) {
     const safe = safeCandidate(c);
     if (
       !safe ||
+      safe.interval !== meta.interval ||
       ids.has(safe.id) ||
       (safe.status === 'qualified' &&
         [
@@ -218,43 +225,60 @@ async function getJSON(url, signal, max, counter) {
     throw new Error('invalid-json');
   }
 }
-async function buildPage(offset, limit, signal) {
+async function buildPage(offset, limit, interval, signal) {
   const counter = { value: 0 };
   const index = safeIndex(await getJSON(INDEX_URL, signal, MAX_INDEX_BYTES, counter));
   if (!index) throw new Error('invalid-index');
-  const pageStart = Math.min(offset, index.totalCandidates);
-  const end = Math.min(index.totalCandidates, offset + limit);
   const found = [];
   let cursor = 0;
+  let filterCursor = 0;
+  const totalCandidates =
+    interval === 'all'
+      ? index.totalCandidates
+      : index.batches.reduce(
+          (total, batch) => total + (batch.interval === interval ? batch.candidateCount : 0),
+          0,
+        );
   for (const batch of index.batches) {
     const batchStart = cursor;
     const batchEnd = cursor + batch.candidateCount;
     cursor = batchEnd;
-    if (batchEnd <= offset || batchStart >= end) continue;
+    const selectedStart =
+      interval === 'all' ? batchStart : batch.interval === interval ? filterCursor : null;
+    const selectedEnd =
+      interval === 'all'
+        ? batchEnd
+        : selectedStart === null
+          ? null
+          : selectedStart + batch.candidateCount;
+    if (interval !== 'all' && batch.interval === interval) filterCursor = selectedEnd;
+    if (selectedStart === null || selectedEnd <= offset || selectedStart >= offset + limit)
+      continue;
     const payload = await getJSON(new URL(batch.file, RAW_ROOT), signal, MAX_BATCH_BYTES, counter);
     const candidates = safeBatch(payload, batch);
     if (!candidates) throw new Error('invalid-batch');
-    const start = Math.max(0, offset - batchStart);
-    const stop = Math.min(candidates.length, end - batchStart);
-    found.push(
-      ...candidates.slice(start, stop).map((candidate) => ({
-        ...candidate,
-        batchId: batch.batchId,
-        createdAt: batch.createdAt,
-        stage: batch.stage,
-      })),
-    );
+    for (const [candidateIndex, candidate] of candidates.entries()) {
+      const position = selectedStart + candidateIndex;
+      if (position >= offset && position < offset + limit)
+        found.push({
+          ...candidate,
+          batchId: batch.batchId,
+          createdAt: batch.createdAt,
+          stage: batch.stage,
+        });
+    }
   }
-  if (found.length !== end - pageStart) throw new Error('incomplete-page');
+  const end = Math.min(totalCandidates, offset + limit);
+  if (found.length !== end - Math.min(offset, totalCandidates)) throw new Error('incomplete-page');
   return {
     schemaVersion: 1,
     updatedAt: index.updatedAt,
-    totalCandidates: index.totalCandidates,
+    totalCandidates,
     offset,
     limit,
     returned: found.length,
     hasPrevious: offset > 0,
-    hasNext: end < index.totalCandidates,
+    hasNext: end < totalCandidates,
     candidates: found,
     notice:
       'Arsip mencakup semua pengujian dalam indeks yang diterbitkan; histori sebelum arsip tersedia tidak dapat direkonstruksi.',
@@ -281,7 +305,7 @@ async function handler(req, res) {
   }
   const params = new URL(req.url, 'http://localhost').searchParams;
   params.delete('_vercel_share');
-  const allowed = new Set(['limit', 'offset']);
+  const allowed = new Set(['limit', 'offset', 'interval']);
   if (
     [...params.keys()].some((key) => !allowed.has(key)) ||
     [...params.keys()].some((key) => params.getAll(key).length !== 1)
@@ -289,20 +313,23 @@ async function handler(req, res) {
     return send(res, 400, { error: 'Parameter tidak didukung atau berulang.' }, {}, gzip);
   const rawLimit = params.get('limit') ?? '50';
   const rawOffset = params.get('offset') ?? '0';
+  const interval = params.get('interval') ?? 'all';
+  if (interval !== 'all' && !intervals.has(interval))
+    return send(res, 400, { error: 'interval harus all, 15m, 1h, 4h, atau 1d.' }, {}, gzip);
   if (!/^\d+$/.test(rawLimit) || !/^\d+$/.test(rawOffset))
     return send(res, 400, { error: 'limit harus 1–100 dan offset bilangan bulat ≥ 0.' }, {}, gzip);
   const limit = Number(rawLimit),
     offset = Number(rawOffset);
   if (!integer(limit, 100) || limit < 1 || !integer(offset, MAX_CANDIDATES))
     return send(res, 400, { error: 'limit harus 1–100 dan offset bilangan bulat ≥ 0.' }, {}, gzip);
-  const key = `${offset}:${limit}`;
+  const key = `${interval}:${offset}:${limit}`;
   if (cache?.key === key && Date.now() - cache.time < CACHE_MS)
     return send(res, 200, cache.data, {}, gzip);
   try {
     if (!pending.has(key)) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-      const request = buildPage(offset, limit, controller.signal).finally(() => {
+      const request = buildPage(offset, limit, interval, controller.signal).finally(() => {
         clearTimeout(timer);
         pending.delete(key);
       });

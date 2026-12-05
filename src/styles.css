@@ -1893,6 +1893,24 @@ a {
   margin-top: 28px;
   min-width: 0;
 }
+.ai-archive-link {
+  color: var(--accent, #b28a4a);
+  font-size: 10px;
+  font-weight: 600;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.ai-archive-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  margin: 3px 0 12px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.ai-archive-filter select {
+  min-height: 34px;
+}
 .ai-archive-note {
   margin: 11px 0;
   color: var(--muted);

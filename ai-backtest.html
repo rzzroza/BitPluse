@@ -186,6 +186,9 @@
                   <p class="eyebrow">KANDIDAT PUBLIK</p>
                   <h2 id="leaderboard-title">Top 10 leaderboard</h2>
                 </div>
+                <a class="ai-archive-link" href="#ai-archive-title"
+                  >Lihat riwayat seluruh hasil ↓</a
+                >
               </div>
               <div class="ai-filters" aria-label="Filter kandidat">
                 <label for="ai-market-filter"
@@ -260,6 +263,16 @@
             <p id="ai-archive-note" class="ai-archive-note">
               Histori lama yang tidak pernah diterbitkan ke arsip tidak dapat direkonstruksi.
             </p>
+            <label class="ai-archive-filter" for="ai-archive-timeframe-filter"
+              >Timeframe arsip
+              <select id="ai-archive-timeframe-filter">
+                <option value="all">Semua timeframe</option>
+                <option value="15m">15m</option>
+                <option value="1h">1h</option>
+                <option value="4h">4h</option>
+                <option value="1d">1d</option>
+              </select>
+            </label>
             <div
               class="ai-table-wrap"
               tabindex="0"
@@ -269,6 +282,7 @@
                 <thead>
                   <tr>
                     <th scope="col">WAKTU</th>
+                    <th scope="col">TIMEFRAME</th>
                     <th scope="col">STRATEGI / KONFIGURASI</th>
                     <th scope="col">STATUS</th>
                     <th scope="col">RETURN</th>
@@ -281,7 +295,7 @@
                 </thead>
                 <tbody id="ai-archive-body" aria-live="polite">
                   <tr>
-                    <td colspan="9" class="ai-empty-cell">
+                    <td colspan="10" class="ai-empty-cell">
                       <strong>Memuat arsip pengujian…</strong>
                     </td>
                   </tr>

@@ -504,7 +504,9 @@ test('market, pair, and timeframe filters plus metadata are available and use va
   assert.match(page, /id="ai-market-filter"/);
   assert.match(page, /id="ai-pair-filter"/);
   assert.match(page, /id="ai-timeframe-filter"/);
+  assert.match(page, /href="#ai-archive-title"/);
   assert.match(page, /SUMBER &amp; HISTORI/);
+  assert.match(script, /currentData\.leaderboard\.length/);
   assert.match(script, /refreshPairOptions\(v2 \? data\.series : \[\], data\.leaderboard\)/);
   assert.match(script, /refreshTimeframeOptions/);
   assert.match(script, /\.textContent = value/);

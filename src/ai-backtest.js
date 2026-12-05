@@ -33,9 +33,11 @@
     const timeframe = byId('ai-timeframe-filter')?.value || 'all';
     const candidates =
       currentData?.schemaVersion === 3 && Array.isArray(currentData.series)
-        ? currentData.series.flatMap((series) =>
-            series.bestCandidate ? [{ ...series.bestCandidate, ...series }] : [],
-          )
+        ? Array.isArray(currentData.leaderboard) && currentData.leaderboard.length
+          ? currentData.leaderboard
+          : currentData.series.flatMap((series) =>
+              series.bestCandidate ? [{ ...series.bestCandidate, ...series }] : [],
+            )
         : currentData?.leaderboard || [];
     return candidates
       .filter(

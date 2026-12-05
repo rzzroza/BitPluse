@@ -192,3 +192,39 @@ test('gzip response and UI use safe text rendering, accessible previous/next, an
   assert.match(script, /document\.visibilityState === 'visible'/);
   assert.match(script, /setInterval\([\s\S]*60_000/);
 });
+
+test('projects timeframe safely, defaults legacy records to 1d, and rejects invalid explicit values', () => {
+  const { safeCandidate } = fresh();
+  assert.equal(safeCandidate(cand(12)).interval, '1d');
+  for (const interval of ['15m', '1h', '4h', '1d'])
+    assert.equal(safeCandidate({ ...cand(13), interval }).interval, interval);
+  assert.equal(safeCandidate({ ...cand(14), interval: '1w' }), null);
+  assert.equal(safeCandidate({ ...cand(15), interval: null }), null);
+});
+
+test('timeframe archive filter validates input and paginates matching rows at the server', async () => {
+  const items = [
+    { ...cand(21), interval: '15m' },
+    { ...cand(22), interval: '15m' },
+  ];
+  const filteredBatch = {
+    ...batch,
+    interval: '15m',
+    candidateCount: 2,
+    qualifiedCount: 2,
+    candidates: items,
+  };
+  const filteredIndex = {
+    ...index,
+    totalCandidates: 2,
+    batches: [{ ...index.batches[0], interval: '15m', candidateCount: 2, qualifiedCount: 2 }],
+  };
+  mockFetch(filteredIndex, filteredBatch);
+  const handler = fresh();
+  assert.equal((await invoke(handler, '/api/ai-backtest-trials?interval=bad')).res.statusCode, 400);
+  const first = await invoke(handler, '/api/ai-backtest-trials?interval=15m&limit=1&offset=0');
+  assert.equal(first.body.totalCandidates, 2);
+  assert.equal(first.body.candidates[0].interval, '15m');
+  assert.equal(first.body.hasNext, true);
+  assert.equal(first.body.returned, 1);
+});

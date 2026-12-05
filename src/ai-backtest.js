@@ -7,6 +7,8 @@
   let inFlight = false;
   let currentData = null;
   let pageIndex = 0;
+  let lastLoadTime = 0;
+  const POLL_INTERVAL_MS = 60_000;
   const byId = (id) => document.getElementById(id);
   const setText = (id, value) => {
     const element = byId(id);
@@ -80,7 +82,12 @@
       else if (status === 'paused' && index === currentIndex) state.textContent = 'DIJEDA';
       else if (index < currentIndex) state.textContent = 'SELESAI';
       else if (index === currentIndex)
-        state.textContent = status === 'coverage_pending' ? 'VALIDASI DATA' : 'AKTIF';
+        state.textContent =
+          status === 'coverage_pending'
+            ? 'VALIDASI DATA'
+            : status === 'scheduled'
+              ? 'MENUNGGU JADWAL'
+              : 'AKTIF';
       else state.textContent = 'ANTREAN';
     });
   };
@@ -163,6 +170,7 @@
   };
   const render = (data, isStale) => {
     currentData = data;
+    const status = data.status === 'running' ? 'scheduled' : data.status;
     const v2 = data.schemaVersion >= 2;
     const updated = date(data.updatedAt, true);
     const history = data.coverage?.historyYears;
@@ -171,9 +179,9 @@
       data.coverage?.complete === true && Number.isFinite(history) && history >= 5;
     const candidate = data.leaderboard[0] || null;
     const statusCopy = {
-      running: [
-        'Pencarian berjalan di latar.',
-        'Halaman ini hanya membaca ringkasan; pencarian dijalankan worker terpisah.',
+      scheduled: [
+        'Batch selesai; menunggu jadwal berikutnya.',
+        'Worker tidak berjalan terus-menerus. Halaman memeriksa snapshot tiap 60 detik saat terbuka; itu hanya memperbarui tampilan.',
       ],
       coverage_pending: [
         'Cakupan data sedang diverifikasi.',
@@ -188,11 +196,11 @@
         'Belum ada data performa untuk ditampilkan.',
       ],
     };
-    const [title, note] = statusCopy[data.status] || statusCopy.not_started;
+    const [title, note] = statusCopy[status] || statusCopy.not_started;
     setText(
       'ai-overview-status',
-      data.status === 'running'
-        ? 'BERJALAN'
+      status === 'scheduled'
+        ? 'MENUNGGU JADWAL'
         : data.status === 'paused'
           ? 'DIJEDA'
           : data.status === 'coverage_pending'
@@ -238,14 +246,25 @@
           : 'Menunggu validasi minimal 5 tahun',
     );
     setText('ai-trials', count(data.search.trialsTested));
+    const stageLimit = Number.isSafeInteger(data.search.stageLimit)
+      ? data.search.stageLimit
+      : data.search.stage === 'double'
+        ? 512
+        : data.search.stage === 'triple'
+          ? 1024
+          : data.search.availableIndicators;
     setText(
       'ai-trials-note',
-      `${data.search.candidatesInStage} kandidat di tahap ${data.search.stage}`,
+      `${count(data.search.trialsTested)} uji total · ${count(data.search.candidatesInStage)} / ${Number.isSafeInteger(stageLimit) ? count(stageLimit) : '—'} uji tahap ${data.search.stage}`,
+    );
+    setText(
+      'ai-stage-progress',
+      `Progres tahap ${data.search.stage}: ${count(data.search.candidatesInStage)} / ${Number.isSafeInteger(stageLimit) ? count(stageLimit) : 'target belum tercatat'} uji. Total seluruh tahap: ${count(data.search.trialsTested)}.`,
     );
     setText('ai-best-candidate', candidate ? candidate.name : '—');
     setText(
       'ai-cycle-chip',
-      data.status === 'running'
+      status === 'scheduled'
         ? `TAHAP ${data.search.stage.toUpperCase()}`
         : data.status === 'coverage_pending'
           ? 'VALIDASI DATA'
@@ -253,7 +272,7 @@
             ? 'DIJEDA'
             : 'BELUM AKTIF',
     );
-    updateStages(data.search.stage, data.status);
+    updateStages(data.search.stage, status);
     refreshPairOptions(v2 ? data.series : [], data.leaderboard);
     refreshTimeframeOptions(v2 ? data.series : [], data.leaderboard);
     renderLeaderboard();
@@ -334,11 +353,11 @@
       );
     }
   };
-  const load = async () => {
+  const load = async (isPoll = false) => {
     if (inFlight) return;
     inFlight = true;
     try {
-      const response = await fetch(endpoint, {
+      const response = await fetch(isPoll ? `${endpoint}?refresh=1` : endpoint, {
         method: 'GET',
         headers: { Accept: 'application/json' },
         cache: 'no-store',
@@ -352,8 +371,15 @@
       )
         throw new Error('Snapshot tidak valid.');
       render(payload, response.headers.get('X-BitPulse-Stale') === '1');
+      lastLoadTime = Date.now();
     } catch {
-      renderFailure();
+      if (isPoll && currentData) {
+        setText('ai-status-title', 'Pembaruan snapshot gagal sementara.');
+        setText(
+          'ai-status-note',
+          'Tetap menampilkan snapshot terakhir yang berhasil dimuat; pemeriksaan akan dicoba lagi pada siklus berikutnya.',
+        );
+      } else renderFailure();
     } finally {
       inFlight = false;
     }
@@ -373,4 +399,11 @@
   });
   load();
   loadAnalysis();
+  window.setInterval(() => {
+    if (document.visibilityState === 'visible') load(true);
+  }, POLL_INTERVAL_MS);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && Date.now() - lastLoadTime >= POLL_INTERVAL_MS)
+      load(true);
+  });
 })();

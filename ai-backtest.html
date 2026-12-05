@@ -53,9 +53,9 @@
               <p class="eyebrow"><span>PENCARIAN STRATEGI</span><span>BTCUSDT · SPOT · 1D</span></p>
               <h1 id="page-title">Strategi diuji<br /><em>bertahap dan terukur.</em></h1>
               <p class="intro-note">
-                Worker terpisah menguji strategi Single, Double, dan Triple pada histori BTCUSDT
-                Spot harian. Hasil uji sebelumnya membantu mengarahkan pencarian berikutnya. Laporan
-                AI dirangkum terjadwal dari metrik publik.
+                Worker terjadwal menguji strategi Single, Double, dan Triple pada histori BTCUSDT
+                Spot harian. Halaman memeriksa snapshot otomatis saat terbuka; pembaruan tampilan
+                berkala tidak berarti optimizer sedang menghitung terus-menerus.
               </p>
             </div>
             <div class="intro-stamp ai-stamp" aria-label="Status optimizer">
@@ -80,7 +80,8 @@
             <div>
               <strong id="ai-status-title">Memuat ringkasan worker…</strong>
               <p id="ai-status-note">
-                Mengambil snapshot publik dengan cache; tidak ada polling otomatis.
+                Snapshot diperiksa otomatis tiap 60 detik selama halaman terlihat. Worker berjalan
+                dalam batch sesuai jadwal.
               </p>
             </div>
             <span class="ai-updated" id="ai-updated">PEMBARUAN TERAKHIR · —</span>
@@ -162,6 +163,9 @@
                   <span class="ai-stage-state">ANTREAN</span>
                 </div>
               </div>
+              <p class="ai-stage-progress" id="ai-stage-progress" aria-live="polite">
+                Progres tahap: —
+              </p>
               <div class="ai-coverage-note">
                 <span class="ai-note-rule" aria-hidden="true"></span>
                 <p>

@@ -6,8 +6,8 @@ const SNAPSHOT_URL =
 const TIMEOUT_MS = 5_000;
 const MAX_BYTES = 12 * 1024 * 1024;
 const MAX_SERIES = 16_000;
-const CACHE_MS = 5 * 60 * 1000;
-const CACHE_HEADER = 'public, max-age=300, s-maxage=21600, stale-while-revalidate=86400';
+const CACHE_MS = 30 * 1000;
+const CACHE_HEADER = 'public, max-age=30, s-maxage=30, stale-while-revalidate=30';
 let memoryCache = null;
 let pending = null;
 
@@ -46,7 +46,7 @@ function notStarted() {
 
 const stages = ['single', 'double', 'triple'];
 const V3_INTERVALS = ['15m', '1h', '4h', '1d'];
-const statuses = ['running', 'coverage_pending', 'paused', 'not_started'];
+const statuses = ['running', 'scheduled', 'coverage_pending', 'paused', 'not_started'];
 const seriesStatuses = [
   'queued',
   'backfilling',
@@ -143,6 +143,9 @@ function validateMarketSnapshot(value, schemaVersion, intervals) {
     !stages.includes(search.stage) ||
     !safeInt(search.trialsTested) ||
     !safeInt(search.candidatesInStage) ||
+    (search.stageLimit !== undefined &&
+      search.stageLimit !== null &&
+      !safeInt(search.stageLimit, 100000)) ||
     !(search.availableIndicators === null || safeInt(search.availableIndicators, 500))
   )
     return null;
@@ -239,6 +242,7 @@ function validateMarketSnapshot(value, schemaVersion, intervals) {
       stage: search.stage,
       trialsTested: search.trialsTested,
       candidatesInStage: search.candidatesInStage,
+      stageLimit: Number.isSafeInteger(search.stageLimit) ? search.stageLimit : null,
       availableIndicators: Number.isSafeInteger(search.availableIndicators)
         ? search.availableIndicators
         : null,
@@ -268,6 +272,9 @@ function validateV1(value) {
     !stages.includes(search.stage) ||
     !safeInt(search.trialsTested) ||
     !safeInt(search.candidatesInStage) ||
+    (search.stageLimit !== undefined &&
+      search.stageLimit !== null &&
+      !safeInt(search.stageLimit, 100000)) ||
     (search.availableIndicators !== undefined && !safeInt(search.availableIndicators, 500)) ||
     (search.seed !== null && typeof search.seed !== 'string')
   )
@@ -305,6 +312,7 @@ function validateV1(value) {
       stage: search.stage,
       trialsTested: search.trialsTested,
       candidatesInStage: search.candidatesInStage,
+      stageLimit: Number.isSafeInteger(search.stageLimit) ? search.stageLimit : null,
       availableIndicators: Number.isSafeInteger(search.availableIndicators)
         ? search.availableIndicators
         : null,
@@ -352,13 +360,14 @@ async function readResponseLimited(response) {
     throw new Error('Snapshot exceeds the public response size cap.');
   return text;
 }
-async function fetchSnapshot() {
+async function fetchSnapshot(forceRefresh = false) {
   if (pending) return pending;
   pending = (async () => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
-      const response = await fetch(SNAPSHOT_URL, {
+      const url = forceRefresh ? `${SNAPSHOT_URL}?_=${Date.now()}` : SNAPSHOT_URL;
+      const response = await fetch(url, {
         method: 'GET',
         headers: { Accept: 'application/json' },
         signal: controller.signal,
@@ -392,12 +401,14 @@ async function handler(req, res) {
   }
   const params = new URL(req.url, 'http://localhost').searchParams;
   params.delete('_vercel_share');
+  const forceRefresh = params.get('refresh') === '1';
+  params.delete('refresh');
   if ([...params.keys()].length)
     return send(res, 400, { error: 'Unsupported query parameter.' }, {}, acceptsGzip);
-  if (memoryCache && Date.now() - memoryCache.time < CACHE_MS)
+  if (!forceRefresh && memoryCache && Date.now() - memoryCache.time < CACHE_MS)
     return send(res, 200, memoryCache.data, {}, acceptsGzip);
   try {
-    const data = await fetchSnapshot();
+    const data = await fetchSnapshot(forceRefresh);
     memoryCache = { time: Date.now(), data };
     return send(res, 200, data, {}, acceptsGzip);
   } catch {

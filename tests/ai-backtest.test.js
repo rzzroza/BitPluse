@@ -80,10 +80,31 @@ test('sanitizes public snapshot and only keeps whitelisted summary fields', () =
   assert.equal(safe.leaderboard[0].secret, undefined);
   assert.equal(safe.coverage.historyYears, 5.2);
   assert.equal(safe.search.availableIndicators, 72);
+  assert.equal(safe.search.stageLimit, null);
   assert.equal(
     validateSnapshot(
       makeSnapshot({ search: { ...makeSnapshot().search, availableIndicators: 501 } }),
     ),
+    null,
+  );
+});
+
+test('accepts scheduled snapshots with validated stage targets', () => {
+  const { validateSnapshot } = freshApi();
+  const base = makeSnapshot();
+  const safe = validateSnapshot({
+    ...base,
+    status: 'scheduled',
+    search: { ...base.search, stageLimit: 512, candidatesInStage: 0 },
+  });
+  assert.equal(safe.status, 'scheduled');
+  assert.equal(safe.search.stageLimit, 512);
+  assert.equal(safe.search.candidatesInStage, 0);
+  assert.equal(
+    validateSnapshot({
+      ...base,
+      search: { ...base.search, stageLimit: -1 },
+    }),
     null,
   );
 });
@@ -117,7 +138,7 @@ test('returns a cached public placeholder when worker has not published a snapsh
   assert.equal(res.statusCode, 200);
   assert.equal(
     res.headers['cache-control'],
-    'public, max-age=300, s-maxage=21600, stale-while-revalidate=86400',
+    'public, max-age=30, s-maxage=30, stale-while-revalidate=30',
   );
   assert.equal(body.status, 'not_started');
   assert.deepEqual(body.leaderboard, []);
@@ -137,6 +158,25 @@ test('returns a sanitized snapshot and coalesces concurrent upstream reads', asy
   assert.equal(first.body.leaderboard[0].secret, undefined);
   assert.equal(first.body.privateCheckpoint, undefined);
   assert.equal(second.body.leaderboard[0].name, 'EMA 50 + RSI 14');
+});
+
+test('refresh=1 bypasses the in-memory cache for an updated public snapshot', async () => {
+  let fetchCount = 0;
+  global.fetch = async () => {
+    fetchCount += 1;
+    const second = String(fetchCount).padStart(2, '0');
+    return {
+      status: 200,
+      ok: true,
+      text: async () =>
+        JSON.stringify(makeSnapshot({ updatedAt: `2026-12-05T13:41:${second}.000Z` })),
+    };
+  };
+  const handler = freshApi();
+  const first = await invoke(handler);
+  const refreshed = await invoke(handler, { url: '/api/ai-backtest?refresh=1' });
+  assert.equal(fetchCount, 2);
+  assert.notEqual(first.body.updatedAt, refreshed.body.updatedAt);
 });
 
 test('compresses large public snapshots for clients that accept gzip', async () => {
@@ -456,6 +496,11 @@ test('market, pair, and timeframe filters plus metadata are available and use va
   assert.doesNotMatch(page, /id="ai-refresh"/);
   assert.doesNotMatch(script, /ai-refresh|Perbarui ringkasan/);
   assert.match(script, /^\s+load\(\);\s*$/m);
+  assert.match(script, /POLL_INTERVAL_MS = 60_000/);
+  assert.match(script, /document\.visibilityState === 'visible'/);
+  assert.match(script, /data\.status === 'running' \? 'scheduled'/);
+  assert.match(page, /tiap 60 detik/);
+  assert.match(page, /ai-stage-progress/);
   assert.match(page, /id="ai-market-filter"/);
   assert.match(page, /id="ai-pair-filter"/);
   assert.match(page, /id="ai-timeframe-filter"/);

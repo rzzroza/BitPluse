@@ -43,9 +43,10 @@
     }
     if (!r.ok) {
       const error = new Error(
-        d.error || (r.status === 500
-          ? 'API endpoint returned HTTP 500; server-side /api/mexc may be unavailable.'
-          : `Permintaan MEXC gagal (HTTP ${r.status}).`),
+        d.error ||
+          (r.status === 500
+            ? 'API endpoint returned HTTP 500; server-side /api/mexc may be unavailable.'
+            : `Permintaan MEXC gagal (HTTP ${r.status}).`),
       );
       error.status = r.status;
       error.retryAfter = r.headers.get('Retry-After');
@@ -290,9 +291,10 @@
       );
     } catch (err) {
       const retrySeconds = Number(err.retryAfter);
-      const retryNote = Number.isFinite(retrySeconds) && retrySeconds > 0
-        ? ` MEXC meminta jeda sekitar ${Math.ceil(retrySeconds)} detik sebelum mencoba lagi.`
-        : '';
+      const retryNote =
+        Number.isFinite(retrySeconds) && retrySeconds > 0
+          ? ` MEXC meminta jeda sekitar ${Math.ceil(retrySeconds)} detik sebelum mencoba lagi.`
+          : '';
       const errorMessage = `${err.message}${retryNote}`;
       note(`Simulasi ditolak: ${errorMessage}`);
       $('results-content').innerHTML =

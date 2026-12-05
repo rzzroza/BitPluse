@@ -82,6 +82,23 @@ test('fetches one validated report and coalesces concurrent reads', async () => 
   assert.deepEqual(second.body.observations, makeAnalysis().observations);
 });
 
+test('report version v=2 bypasses in-memory cache while unsupported versions stay rejected', async () => {
+  let calls = 0;
+  global.fetch = async () => {
+    calls += 1;
+    const report = makeAnalysis({ generatedAt: `2026-12-04T03:00:0${calls}.000Z` });
+    return { status: 200, ok: true, text: async () => JSON.stringify(report) };
+  };
+  const handler = freshApi();
+  const first = await invoke(handler);
+  const refreshed = await invoke(handler, { url: '/api/ai-backtest-analysis?v=2' });
+  const unsupported = await invoke(handler, { url: '/api/ai-backtest-analysis?v=3' });
+  assert.equal(first.body.generatedAt, '2026-12-04T03:00:01.000Z');
+  assert.equal(refreshed.body.generatedAt, '2026-12-04T03:00:02.000Z');
+  assert.equal(unsupported.res.statusCode, 400);
+  assert.equal(calls, 2);
+});
+
 test('rejects methods, parameters, oversized content, and invalid upstream schema', async () => {
   global.fetch = async () => ({
     status: 200,
@@ -112,7 +129,7 @@ test('AI report is exposed as a public accessible region and client renders mode
   assert.match(page, /id="ai-report-title"/);
   assert.match(page, /role="status" aria-live="polite"/);
   assert.match(page, /bukan rekomendasi investasi/i);
-  assert.match(script, /fetch\('\/api\/ai-backtest-analysis'/);
+  assert.match(script, /fetch\('\/api\/ai-backtest-analysis\?v=2'/);
   assert.match(script, /item\.textContent = value/);
   assert.doesNotMatch(script, /innerHTML\s*=/);
   assert.match(page, /BTCUSDT · SPOT · 1D/);

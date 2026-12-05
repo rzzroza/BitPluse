@@ -5,7 +5,7 @@ const SOURCE_URL =
 const TIMEOUT_MS = 5_000;
 const MAX_BYTES = 32 * 1024;
 const CACHE_MS = 5 * 60 * 1000;
-const CACHE_HEADER = 'public, max-age=300, s-maxage=3600, stale-while-revalidate=21600';
+const CACHE_HEADER = 'public, max-age=60, s-maxage=60, stale-while-revalidate=300';
 let memoryCache = null;
 let pending = null;
 
@@ -102,8 +102,14 @@ async function handler(req, res) {
   }
   const params = new URL(req.url, 'http://localhost').searchParams;
   params.delete('_vercel_share');
+  const versions = params.getAll('v');
+  if (versions.length > 1 || (versions.length === 1 && versions[0] !== '2'))
+    return send(res, 400, { error: 'Unsupported report version.' });
+  const forceRefresh = versions[0] === '2';
+  params.delete('v');
   if ([...params.keys()].length) return send(res, 400, { error: 'Unsupported query parameter.' });
-  if (memoryCache && Date.now() - memoryCache.time < CACHE_MS)
+  if (forceRefresh) memoryCache = null;
+  if (!forceRefresh && memoryCache && Date.now() - memoryCache.time < CACHE_MS)
     return send(res, 200, memoryCache.data);
   try {
     const data = await fetchAnalysis();

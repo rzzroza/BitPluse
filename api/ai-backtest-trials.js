@@ -3,7 +3,8 @@
 const zlib = require('node:zlib');
 const INDEX_URL =
   'https://raw.githubusercontent.com/rzzroza/bitpulse-ai-backtest-worker/main/public/trials/index.json';
-const RAW_ROOT = 'https://raw.githubusercontent.com/rzzroza/bitpulse-ai-backtest-worker/main/';
+const RAW_ROOT =
+  'https://raw.githubusercontent.com/rzzroza/bitpulse-ai-backtest-worker/main/public/';
 const CACHE_MS = 30_000;
 const TIMEOUT_MS = 8_000;
 const MAX_INDEX_BYTES = 4 * 1024 * 1024;
@@ -108,14 +109,17 @@ function safeIndex(v) {
   const seen = new Set();
   const batches = [];
   for (const b of v.batches) {
+    const file =
+      typeof b?.file === 'string' && b.file.startsWith('trials/')
+        ? b.file
+        : `trials/${b?.file ?? ''}`;
     if (
       !b ||
       typeof b !== 'object' ||
       !simpleText(b.batchId, 100) ||
       !/^[a-zA-Z0-9_-]+$/.test(b.batchId) ||
       seen.has(b.batchId) ||
-      typeof b.file !== 'string' ||
-      !/^trials\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.json$/.test(b.file) ||
+      !/^trials\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.json$/.test(file) ||
       !validDate(b.createdAt) ||
       !families.has(b.stage) ||
       !integer(b.candidateCount, MAX_CANDIDATES) ||
@@ -127,7 +131,7 @@ function safeIndex(v) {
     if (!Number.isSafeInteger(sum) || sum > MAX_CANDIDATES) return null;
     batches.push({
       batchId: b.batchId,
-      file: b.file,
+      file,
       createdAt: b.createdAt,
       stage: b.stage,
       candidateCount: b.candidateCount,

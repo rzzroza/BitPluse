@@ -58,7 +58,7 @@ const index = {
   batches: [
     {
       batchId: batch.batchId,
-      file: 'trials/2026-12-05T00-00-00-000Z.json',
+      file: '2026-12-05T00-00-00-000Z.json',
       createdAt: batch.createdAt,
       stage: batch.stage,
       candidateCount: 2,
@@ -93,7 +93,7 @@ test('validates schema, strips unexpected fields, and returns page metadata in n
   assert.equal(body.candidates[1].secret, undefined);
   assert.equal(body.candidates[0].batchId, batch.batchId);
   assert.equal(calls.length, 2);
-  assert.match(calls[1], /\/main\/trials\/2026-12-05T00-00-00-000Z\.json$/);
+  assert.match(calls[1], /\/main\/public\/trials\/2026-12-05T00-00-00-000Z\.json$/);
 });
 
 test('supports full integer pagination, defaults to 50, and rejects invalid bounds before upstream fetch', async () => {

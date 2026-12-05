@@ -7,6 +7,9 @@
     },
     "api/ai-backtest.js": {
       "maxDuration": 10
+    },
+    "api/ai-backtest-analysis.js": {
+      "maxDuration": 10
     }
   },
   "rewrites": [

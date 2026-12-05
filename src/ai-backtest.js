@@ -268,6 +268,71 @@
     setText('ai-cycle-chip', 'KONEKSI GAGAL');
     setEmpty('Ringkasan belum dapat dimuat.', 'Periksa koneksi lalu buka kembali halaman.');
   };
+  const renderAnalysis = (analysis) => {
+    const section = document.querySelector('.ai-report');
+    const content = byId('ai-report-content');
+    if (!section || !content) return;
+    section.setAttribute('aria-busy', 'false');
+    if (analysis.status !== 'ready') {
+      setText(
+        'ai-report-state',
+        'Laporan pertama menunggu hasil worker tervalidasi. Laporan akan dibuat otomatis pada siklus terjadwal.',
+      );
+      return;
+    }
+    content.hidden = false;
+    byId('ai-report-state')?.setAttribute('hidden', '');
+    setText(
+      'ai-report-time',
+      `DIBUAT ${date(analysis.generatedAt)} · DATA ${date(analysis.basedOnUpdatedAt)}`,
+    );
+    setText('ai-report-summary', analysis.summary);
+    setText('ai-report-caution', analysis.caution);
+    for (const [id, values] of [
+      ['ai-report-observations', analysis.observations],
+      ['ai-report-experiments', analysis.nextExperiments],
+    ]) {
+      const list = byId(id);
+      if (!list) continue;
+      const fragment = document.createDocumentFragment();
+      for (const value of values) {
+        const item = document.createElement('li');
+        item.textContent = value;
+        fragment.append(item);
+      }
+      list.replaceChildren(fragment);
+    }
+  };
+  const loadAnalysis = async () => {
+    try {
+      const response = await fetch('/api/ai-backtest-analysis', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      });
+      const payload = await response.json();
+      if (
+        !response.ok ||
+        payload?.schemaVersion !== 1 ||
+        !['ready', 'pending'].includes(payload.status)
+      )
+        throw new Error('Laporan tidak valid.');
+      if (
+        payload.status === 'ready' &&
+        (!Array.isArray(payload.observations) ||
+          !Array.isArray(payload.nextExperiments) ||
+          typeof payload.summary !== 'string' ||
+          typeof payload.caution !== 'string')
+      )
+        throw new Error('Struktur laporan tidak lengkap.');
+      renderAnalysis(payload);
+    } catch {
+      document.querySelector('.ai-report')?.setAttribute('aria-busy', 'false');
+      setText(
+        'ai-report-state',
+        'Laporan otomatis sementara tidak dapat dimuat. Ringkasan pencarian tetap tersedia jika snapshot berhasil dimuat.',
+      );
+    }
+  };
   const load = async () => {
     if (inFlight) return;
     inFlight = true;
@@ -306,4 +371,5 @@
     renderLeaderboard();
   });
   load();
+  loadAnalysis();
 })();

@@ -45,16 +45,17 @@
           <div class="crumbs">
             <span>BitPulse</span><span class="crumb-sep">/</span><strong>AI Backtest</strong>
           </div>
-          <div class="topbar-meta"><span class="data-mode">RISET · SPOT + FUTURES</span></div>
+          <div class="topbar-meta"><span class="data-mode">BTCUSDT · SPOT · 1D</span></div>
         </header>
         <div class="page-wrap ai-page">
           <section class="page-intro" aria-labelledby="page-title">
             <div class="intro-copy">
-              <p class="eyebrow"><span>PENCARIAN STRATEGI</span><span>SEMUA ASET MEXC</span></p>
+              <p class="eyebrow"><span>PENCARIAN STRATEGI</span><span>BTCUSDT · SPOT · 1D</span></p>
               <h1 id="page-title">Strategi diuji<br /><em>bertahap dan terukur.</em></h1>
               <p class="intro-note">
-                Worker latar membandingkan Single, Double, lalu Triple pada histori MEXC. Halaman
-                ini hanya membaca ringkasan; proses pencarian tidak bergantung pada browser.
+                Worker terpisah menguji strategi Single, Double, dan Triple pada histori BTCUSDT
+                Spot harian. Hasil uji sebelumnya membantu mengarahkan pencarian berikutnya. Laporan
+                AI dirangkum terjadwal dari metrik publik.
               </p>
             </div>
             <div class="intro-stamp ai-stamp" aria-label="Status optimizer">
@@ -101,6 +102,38 @@
               <strong id="ai-best-candidate">—</strong>
               <small>Terbaik sejauh ini</small>
             </article>
+          </section>
+
+          <section class="ai-report" aria-labelledby="ai-report-title" aria-busy="true">
+            <div class="ai-section-head">
+              <div>
+                <p class="eyebrow">LAPORAN OTOMATIS · MODEL BAHASA</p>
+                <h2 id="ai-report-title">Analisis hasil pencarian</h2>
+              </div>
+              <span class="ai-report-time" id="ai-report-time">MENUNGGU LAPORAN</span>
+            </div>
+            <p class="ai-report-state" id="ai-report-state" role="status" aria-live="polite">
+              Laporan AI dibuat terjadwal setelah ringkasan hasil backtest tersedia.
+            </p>
+            <div id="ai-report-content" hidden>
+              <p class="ai-report-summary" id="ai-report-summary"></p>
+              <div class="ai-report-columns">
+                <div>
+                  <h3>Temuan dari hasil</h3>
+                  <ul id="ai-report-observations"></ul>
+                </div>
+                <div>
+                  <h3>Eksperimen berikutnya</h3>
+                  <ul id="ai-report-experiments"></ul>
+                </div>
+              </div>
+              <p class="ai-report-caution" id="ai-report-caution"></p>
+            </div>
+            <p class="ai-report-disclaimer">
+              Dibuat oleh Qwen3-0.6B di GitHub Actions dari metrik publik. Analisis dapat keliru;
+              bukan rekomendasi investasi. Laporan diperbarui otomatis dan mungkin tertinggal jika
+              proses AI gagal.
+            </p>
           </section>
 
           <section class="ai-workspace" aria-label="Progres dan leaderboard">
@@ -192,7 +225,7 @@
                   </thead>
                   <tbody id="ai-leaderboard-body" aria-live="polite">
                     <tr>
-                      <td colspan="8" class="ai-empty-cell">
+                      <td colspan="9" class="ai-empty-cell">
                         <strong>Memuat ringkasan…</strong>
                         <span>Performa hanya muncul dari hasil yang sudah lolos validasi.</span>
                       </td>

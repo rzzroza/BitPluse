@@ -305,7 +305,7 @@
   };
   const loadAnalysis = async () => {
     try {
-      const response = await fetch('/api/ai-backtest-analysis?v=2', {
+      const response = await fetch('/api/ai-backtest-analysis?v=3', {
         method: 'GET',
         headers: { Accept: 'application/json' },
         cache: 'no-store',

@@ -60,14 +60,17 @@ function send(res, status, body, headers = {}) {
   res.end(JSON.stringify(body));
 }
 
-async function fetchAnalysis() {
+async function fetchAnalysis(forceRefresh = false) {
   if (pending) return pending;
   pending = (async () => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
-      const response = await fetch(SOURCE_URL, {
-        headers: { Accept: 'application/json' },
+      const sourceUrl = new URL(SOURCE_URL);
+      if (forceRefresh) sourceUrl.searchParams.set('refresh', String(Date.now()));
+      const response = await fetch(sourceUrl, {
+        cache: forceRefresh ? 'no-store' : 'default',
+        headers: { Accept: 'application/json', ...(forceRefresh ? { 'Cache-Control': 'no-cache' } : {}) },
         signal: controller.signal,
       });
       if (response.status === 404) return pendingAnalysis();
@@ -103,18 +106,23 @@ async function handler(req, res) {
   const params = new URL(req.url, 'http://localhost').searchParams;
   params.delete('_vercel_share');
   const versions = params.getAll('v');
-  if (versions.length > 1 || (versions.length === 1 && versions[0] !== '2'))
+  if (versions.length > 1 || (versions.length === 1 && !['2', '3'].includes(versions[0])))
     return send(res, 400, { error: 'Unsupported report version.' });
-  const forceRefresh = versions[0] === '2';
+  const forceRefresh = versions.length === 1;
   params.delete('v');
   if ([...params.keys()].length) return send(res, 400, { error: 'Unsupported query parameter.' });
   if (forceRefresh) memoryCache = null;
   if (!forceRefresh && memoryCache && Date.now() - memoryCache.time < CACHE_MS)
     return send(res, 200, memoryCache.data);
   try {
-    const data = await fetchAnalysis();
+    const data = await fetchAnalysis(forceRefresh);
     memoryCache = { time: Date.now(), data };
-    return send(res, 200, data);
+    return send(
+      res,
+      200,
+      data,
+      forceRefresh ? { 'Cache-Control': 'no-store', 'Vercel-CDN-Cache-Control': 'no-store' } : {},
+    );
   } catch {
     if (memoryCache) return send(res, 200, memoryCache.data, { 'X-BitPulse-Stale': '1' });
     return send(

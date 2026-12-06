@@ -14,30 +14,11 @@
   typeof globalThis === 'undefined' ? this : globalThis,
   function createBacktestEngine(Strategy, BacktestReport) {
     const TF_MS = Object.freeze({
-      '1m': 60_000,
-      '5m': 300_000,
       '15m': 900_000,
-      '30m': 1_800_000,
       '60m': 3_600_000,
       '4h': 14_400_000,
       '1d': 86_400_000,
     });
-
-    function confirmationIndex(candles, duration, decisionTime) {
-      let low = 0;
-      let high = candles.length;
-      while (low < high) {
-        const mid = (low + high) >> 1;
-        if (candles[mid].time + duration <= decisionTime) low = mid + 1;
-        else high = mid;
-      }
-      return low - 1;
-    }
-
-    function isConfirmed(candles, states, duration, decisionTime) {
-      const index = confirmationIndex(candles, duration, decisionTime);
-      return index >= 0 && states[index] === true;
-    }
 
     function selectBenchmarkCandles(candles, actualStart, actualEnd) {
       const duration = TF_MS['1d'];
@@ -92,92 +73,150 @@
     }
 
     function runBacktest(
-      signalCandles,
-      confirmCandles,
+      candles,
       windowStart,
       strategy,
       config,
       parameters,
-      signalTF,
-      confirmTF,
+      timeframe,
       benchmarkCandles = null,
     ) {
       if (!Strategy || !BacktestReport) throw new Error('Mesin indikator/backtest tidak tersedia.');
-      const signals = Strategy.calculateSignals(signalCandles, strategy, config);
-      const confirmStates = Strategy.calculateSignals(confirmCandles, strategy, config).bullish;
-      const signalMs = TF_MS[signalTF];
-      const confirmMs = TF_MS[confirmTF];
-      if (!signalMs || !confirmMs) throw new Error('Timeframe backtest tidak dikenal.');
+      if (
+        !Array.isArray(candles) ||
+        !Number.isInteger(windowStart) ||
+        windowStart < 0 ||
+        windowStart >= candles.length - 1
+      )
+        throw new Error('Rentang candle backtest tidak valid.');
+      const signalMs = TF_MS[timeframe];
+      if (!signalMs) throw new Error('Timeframe backtest tidak dikenal.');
+      const direction = parameters.direction || 'long';
+      if (!['long', 'both'].includes(direction)) throw new Error('Arah posisi Spot tidak valid.');
+      const signals = Strategy.calculateSignals(candles, strategy, config);
       const fee = parameters.fee / 100;
       const slippage = parameters.slippage / 100;
+      if (
+        ![parameters.capital, fee, slippage].every(Number.isFinite) ||
+        parameters.capital <= 0 ||
+        fee < 0 ||
+        fee > 0.05 ||
+        slippage < 0 ||
+        slippage > 0.05
+      )
+        throw new Error('Parameter modal atau biaya backtest tidak valid.');
       let cash = parameters.capital;
-      let quantity = 0;
-      let inPosition = false;
+      let position = null;
       let peak = cash;
       let maxDrawdown = 0;
-      let openTrade = null;
       const tradeLog = [];
-      const equity = [{ time: signalCandles[windowStart].time, value: cash }];
+      const equity = [{ time: candles[windowStart].time, value: cash }];
 
-      for (let i = windowStart; i < signalCandles.length - 1; i += 1) {
-        const next = signalCandles[i + 1];
-        const decisionTime = signalCandles[i].time + signalMs;
-        if (
-          !inPosition &&
-          signals.enter[i] &&
-          isConfirmed(confirmCandles, confirmStates, confirmMs, decisionTime)
-        ) {
-          openTrade = BacktestReport.openPosition({
-            time: next.time,
-            price: next.open,
+      const open = (side, candle) => {
+        if (!(cash > 0)) return;
+        if (side === 'long') {
+          const positionData = BacktestReport.openPosition({
+            time: candle.time,
+            price: candle.open,
             capital: cash,
             feeRate: fee,
             slippageRate: slippage,
           });
-          quantity = openTrade.quantity;
-          cash = 0;
-          inPosition = true;
-        } else if (inPosition && signals.exit[i]) {
-          const closed = BacktestReport.closePosition(openTrade, {
-            time: next.time,
-            price: next.open,
+          position = { side, data: positionData, capital: cash };
+        } else {
+          const entryPrice = candle.open * (1 - slippage);
+          const quantity = cash / candle.open;
+          position = {
+            side,
+            capital: cash,
+            data: {
+              entryTime: candle.time,
+              entryPrice,
+              entryBasePrice: candle.open,
+              entryCapital: cash,
+              quantity,
+              entryFee: candle.open * quantity * fee,
+            },
+          };
+        }
+        cash = 0;
+      };
+      const close = (time, price, reason) => {
+        const p = position;
+        let proceeds;
+        let trade;
+        if (p.side === 'long') {
+          const closed = BacktestReport.closePosition(p.data, {
+            time,
+            price,
             feeRate: fee,
             slippageRate: slippage,
-            reason: 'Sinyal keluar',
+            reason,
           });
-          cash = closed.proceeds;
-          tradeLog.push(closed.trade);
-          quantity = 0;
-          inPosition = false;
-          openTrade = null;
+          proceeds = closed.proceeds;
+          trade = { ...closed.trade, side: 'long' };
+        } else {
+          const exitPrice = price * (1 + slippage);
+          const exitFee = p.data.quantity * exitPrice * fee;
+          proceeds =
+            p.capital +
+            p.data.quantity * (p.data.entryBasePrice - price) -
+            p.data.entryFee -
+            exitFee;
+          trade = {
+            ...p.data,
+            side: 'short',
+            exitTime: time,
+            exitPrice,
+            exitBasePrice: price,
+            netPnl: proceeds - p.capital,
+            netReturnPct: (proceeds / p.capital - 1) * 100,
+            grossPnl: p.data.quantity * (p.data.entryBasePrice - price),
+            durationMs: time - p.data.entryTime,
+            exitReason: reason,
+          };
         }
-        const value = inPosition ? quantity * next.close : cash;
+        cash = proceeds;
+        tradeLog.push(trade);
+        position = null;
+      };
+
+      for (let i = windowStart; i < candles.length - 1; i += 1) {
+        const next = candles[i + 1];
+        if (direction === 'long') {
+          if (!position && signals.enter[i]) open('long', next);
+          else if (position && signals.exit[i]) close(next.time, next.open, 'Sinyal keluar');
+        } else {
+          const targetSide = signals.enter[i] ? 'long' : signals.exit[i] ? 'short' : null;
+          if (targetSide && (!position || position.side !== targetSide)) {
+            if (position) close(next.time, next.open, 'Pembalikan sinyal');
+            open(targetSide, next);
+          }
+        }
+        let value = cash;
+        if (position?.side === 'long') value = position.data.quantity * next.close;
+        else if (position?.side === 'short') {
+          const p = position.data;
+          value =
+            position.capital +
+            p.quantity * (p.entryBasePrice - next.close) -
+            p.entryFee -
+            p.quantity * next.close * fee;
+        }
         equity.push({ time: next.time, value });
         peak = Math.max(peak, value);
         if (peak > 0) maxDrawdown = Math.max(maxDrawdown, (peak - value) / peak);
       }
 
-      if (inPosition) {
-        const last = signalCandles.at(-1);
+      if (position) {
+        const last = candles.at(-1);
         const exitTime = last.closeTime;
-        const closed = BacktestReport.closePosition(openTrade, {
-          time: exitTime,
-          price: last.close,
-          feeRate: fee,
-          slippageRate: slippage,
-          reason: 'Likuidasi akhir periode',
-        });
-        cash = closed.proceeds;
-        tradeLog.push(closed.trade);
-        quantity = 0;
-        inPosition = false;
-        openTrade = null;
+        close(exitTime, last.close, 'Akhir periode');
         equity.at(-1).time = exitTime;
         equity.at(-1).value = cash;
         peak = Math.max(peak, cash);
         if (peak > 0) maxDrawdown = Math.max(maxDrawdown, (peak - cash) / peak);
       }
-
       const benchmark = calculateBuyAndHold(benchmarkCandles, parameters);
       return {
         final: cash,
@@ -193,12 +232,6 @@
       };
     }
 
-    return Object.freeze({
-      confirmationIndex,
-      isConfirmed,
-      selectBenchmarkCandles,
-      calculateBuyAndHold,
-      runBacktest,
-    });
+    return Object.freeze({ selectBenchmarkCandles, calculateBuyAndHold, runBacktest });
   },
 );

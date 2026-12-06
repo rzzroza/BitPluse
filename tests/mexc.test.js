@@ -137,7 +137,7 @@ test('mengembalikan gateway timeout saat upstream mengirim AbortError', async ()
   }
 });
 
-test('futures endpoints validate symbol, interval and funding page cap without upstream access', async () => {
+test('futures endpoints validate symbol and interval, and funding route is unsupported', async () => {
   const handler = freshHandler();
   const original = global.fetch;
   let calls = 0;
@@ -154,10 +154,11 @@ test('futures endpoints validate symbol, interval and funding page cap without u
       handler,
       '/api/mexc?kind=futures-klines&symbol=BTC_USDT&interval=2m&startTime=1700000000000&endTime=1700001000000',
     );
-    const badFunding = await call(handler, '/api/mexc?kind=funding&symbol=BTC_USDT&pageSize=1001');
+    const unsupportedFunding = await call(handler, '/api/mexc?kind=funding&symbol=BTC_USDT');
     assert.equal(badSymbol.status, 400);
     assert.equal(badInterval.status, 400);
-    assert.equal(badFunding.status, 400);
+    assert.equal(unsupportedFunding.status, 400);
+    assert.match(unsupportedFunding.body.error, /Unsupported operation/);
     assert.equal(calls, 0);
   } finally {
     global.fetch = original;

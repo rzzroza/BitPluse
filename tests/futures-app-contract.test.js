@@ -4,39 +4,37 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const source = fs.readFileSync(new URL('../src/futures-app.js', `file://${__filename}`), 'utf8');
 
-test('Futures controller consumes runtime strategy specs and app warm-up APIs', () => {
+test('Futures memakai runtime strategy yang sama dengan Spot', () => {
   assert.match(source, /window\.BitPulseStrategy/);
   assert.match(source, /getStrategySpec\?\.\(\)/);
   assert.match(source, /getStrategyWarmup\?\.\(\)/);
-  assert.match(source, /Strategy\?\.validateSpec\(spec\)/);
   assert.match(source, /Strategy\.calculateSignals\(candles, spec\)/);
-  assert.match(source, /Strategy\.describeSpec\(spec\)/);
 });
 
-test('Futures confirmation is time-aligned and excludes unfinished higher-timeframe candles', () => {
-  assert.match(source, /closeTime <= candles\[i\]\.closeTime/);
-  assert.match(source, /tfRank\[tf\] > tfRank\[confirmTf\]/);
-  assert.match(source, /confirmTf === tf \? candles : await loadCandles/);
+test('Futures hanya memakai timeframe sinyal terpilih dan tidak memuat funding', () => {
+  assert.match(
+    source,
+    /const duration = \{ '15m': 900000, '1h': 3600000, '4h': 14400000, '1d': 86400000 \}/,
+  );
+  assert.match(source, /const rawSignal = Strategy\.calculateSignals\(candles, spec\)/);
+  assert.doesNotMatch(source, /confirmTf|confirmationIndex|confirmationStates|funding/i);
 });
 
-test('Futures run preserves bounded fetches, reports assumptions, and restores busy state', () => {
+test('periode Futures menampilkan batas candle dan paginasi maksimum', () => {
   assert.match(source, /maxCandleRequests = 20/);
-  assert.match(source, /requestBudget\.count > maxCandleRequests/);
+  assert.match(source, /pageSize = 1998/);
+  assert.match(source, /function periodFits/);
+  assert.match(source, /option\.disabled = !ranges\.includes\(option\.value\) \|\| !periodFits/);
+  assert.match(source, /f-period-note/);
+  assert.match(source, /refresh: updateRangeOptions/);
+});
+
+test('Futures melaporkan asumsi, menolak gap, dan pulihkan tombol setelah gagal', () => {
+  assert.match(source, /Coverage candle tidak lengkap/);
   assert.match(source, /finally \{/);
   assert.match(source, /btn\.removeAttribute\('aria-busy'\)/);
   assert.match(source, /btn\.disabled = false/);
   assert.match(source, /MMR .*asumsi untuk likuidasi isolated/);
   assert.match(source, /fee .*%\/sisi, slippage .*%\/sisi/);
-});
-
-test('Futures API client handles non-JSON gateway errors and exposes Retry-After', () => {
-  assert.match(source, /const raw = await r\.text\(\)/);
-  assert.match(
-    source,
-    /catch \{\s*\/\* Hosting gateways can return HTML or an empty body instead of JSON\. \*\//,
-  );
-  assert.match(source, /error\.retryAfter = r\.headers\.get\('Retry-After'\)/);
-  assert.match(source, /Respons API MEXC kosong atau bukan JSON objek yang valid/);
-  assert.match(source, /MEXC meminta jeda sekitar/);
-  assert.match(source, /Number\.isFinite\(retrySeconds\)/);
+  assert.doesNotMatch(source, /Data funding tidak dipakai|funding settlement/i);
 });

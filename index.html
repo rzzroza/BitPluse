@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#17211f" />
     <meta
       name="description"
-      content="BitPulse — scanner Spot MEXC dan riset multi-timeframe berbasis candle historis."
+      content="BitPulse, backtest Spot dan Futures MEXC berbasis candle historis."
     />
     <title>BitPulse — Backtest MEXC</title>
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
@@ -137,7 +137,7 @@
               <form class="research-form" novalidate>
                 <label class="field-label" for="market-type">Pasar backtest</label
                 ><select id="market-type" name="marketType">
-                  <option value="spot" selected>Spot · long-only</option>
+                  <option value="spot" selected>Spot</option>
                   <option value="futures">Futures · USDT perpetual</option>
                 </select>
                 <div id="futures-controls" hidden>
@@ -155,7 +155,7 @@
                       </select>
                     </div>
                     <div>
-                      <label class="field-label" for="f-timeframe">Timeframe sinyal Futures</label
+                      <label class="field-label" for="f-timeframe">Timeframe sinyal</label
                       ><select id="f-timeframe">
                         <option value="15m">15 menit</option>
                         <option value="1h">1 jam</option>
@@ -163,19 +163,7 @@
                         <option value="1d">1 hari</option>
                       </select>
                     </div>
-                    <div>
-                      <label class="field-label" for="f-confirm-tf">Timeframe konfirmasi</label
-                      ><select id="f-confirm-tf">
-                        <option value="15m">15 menit</option>
-                        <option value="1h">1 jam</option>
-                        <option value="4h" selected>4 jam</option>
-                        <option value="1d">1 hari</option>
-                      </select>
-                    </div>
                   </div>
-                  <p class="tf-note" id="f-tf-note">
-                    Konfirmasi hanya memakai candle yang sudah selesai pada waktu sinyal.
-                  </p>
                   <p class="tf-note direction-note">
                     Auto: saat flat, sinyal masuk membuka Long (jika sinyal bentrok, Long
                     prioritas); sinyal lawan membalik posisi pada open candle berikutnya. Satu
@@ -183,13 +171,29 @@
                   </p>
                   <div class="field-grid">
                     <div>
-                      <label class="field-label" for="f-years">Periode futures</label
+                      <label class="field-label" for="f-years">Rentang uji</label
                       ><select id="f-years">
-                        <option value="0.25">3 bulan</option>
-                        <option value="0.5">6 bulan</option>
-                        <option value="1" selected>1 tahun</option>
+                        <optgroup label="Mingguan">
+                          <option value="1w">1 minggu</option>
+                          <option value="2w">2 minggu</option>
+                          <option value="4w">4 minggu</option>
+                        </optgroup>
+                        <optgroup label="Bulanan">
+                          <option value="1m">1 bulan</option>
+                          <option value="3m">3 bulan</option>
+                          <option value="6m">6 bulan</option>
+                        </optgroup>
+                        <optgroup label="Tahunan">
+                          <option value="1y" selected>1 tahun</option>
+                          <option value="2y">2 tahun</option>
+                          <option value="5y">5 tahun</option>
+                        </optgroup>
                       </select>
                     </div>
+                    <p id="f-period-note" class="tf-note" role="status" aria-live="polite">
+                      Rentang yang dapat dijalankan bergantung pada timeframe dan batas halaman
+                      data.
+                    </p>
                     <div>
                       <label class="field-label" for="f-leverage">Leverage (1–5×)</label
                       ><input
@@ -256,8 +260,8 @@
                   </div>
                   <p class="tf-note">
                     Fee taker default 0,02%/sisi, slippage default 0,05%/sisi, dan MMR default 0,5%
-                    adalah asumsi editable, bukan nilai/tier exchange yang dijamin. Funding memakai
-                    riwayat settlement publik. Model isolated-margin dan likuidasi disederhanakan.
+                    adalah asumsi yang dapat diedit, bukan nilai bursa yang dijamin. Model margin
+                    isolated dan likuidasi disederhanakan.
                   </p>
                   <p id="f-note" class="tf-note" role="status" aria-live="polite">
                     Memuat kontrak futures publik…
@@ -327,35 +331,26 @@
                   <div id="strategy-params" class="strategy-params" aria-live="polite"></div>
                 </div>
                 <div id="spot-only-controls">
+                  <label class="field-label" for="spot-direction">Arah posisi Spot</label
+                  ><select id="spot-direction" name="spotDirection">
+                    <option value="long" selected>Long saja</option>
+                    <option value="both">Long dan Short</option>
+                  </select>
+                  <p class="tf-note" id="spot-direction-note">
+                    Short adalah model backtest teoretis. Tidak meminjam aset dan tidak menghitung
+                    biaya pinjaman.
+                  </p>
                   <div class="tf-grid">
                     <div>
                       <label class="field-label" for="signal-tf">Timeframe sinyal</label
                       ><select id="signal-tf" name="signalTF">
-                        <option value="1m">1 menit</option>
-                        <option value="5m">5 menit</option>
                         <option value="15m" selected>15 menit</option>
-                        <option value="30m">30 menit</option>
                         <option value="60m">1 jam</option>
                         <option value="4h">4 jam</option>
                         <option value="1d">1 hari</option>
                       </select>
                     </div>
-                    <div>
-                      <label class="field-label" for="confirm-tf">Timeframe konfirmasi</label
-                      ><select id="confirm-tf" name="confirmTF">
-                        <option value="1m">1 menit</option>
-                        <option value="5m">5 menit</option>
-                        <option value="15m">15 menit</option>
-                        <option value="30m">30 menit</option>
-                        <option value="60m">1 jam</option>
-                        <option value="4h" selected>4 jam</option>
-                        <option value="1d">1 hari</option>
-                      </select>
-                    </div>
                   </div>
-                  <p id="tf-note" class="tf-note" role="status" aria-live="polite">
-                    Timeframe konfirmasi harus sama atau lebih tinggi daripada timeframe sinyal.
-                  </p>
                   <div class="field-grid">
                     <div>
                       <label class="field-label" for="capital-input"
@@ -371,13 +366,23 @@
                       />
                     </div>
                     <div>
-                      <label class="field-label" for="lookback-years">Periode uji</label
+                      <label class="field-label" for="lookback-years">Rentang uji</label
                       ><select id="lookback-years" name="lookbackYears" required>
-                        <option value="0.25">3 bulan</option>
-                        <option value="0.5">6 bulan</option>
-                        <option value="1" selected>1 tahun</option>
-                        <option value="3">3 tahun</option>
-                        <option value="5">5 tahun</option>
+                        <optgroup label="Mingguan">
+                          <option value="1w">1 minggu</option>
+                          <option value="2w">2 minggu</option>
+                          <option value="4w">4 minggu</option>
+                        </optgroup>
+                        <optgroup label="Bulanan">
+                          <option value="1m">1 bulan</option>
+                          <option value="3m">3 bulan</option>
+                          <option value="6m">6 bulan</option>
+                        </optgroup>
+                        <optgroup label="Tahunan">
+                          <option value="1y" selected>1 tahun</option>
+                          <option value="2y">2 tahun</option>
+                          <option value="5y">5 tahun</option>
+                        </optgroup>
                       </select>
                     </div>
                   </div>
@@ -423,7 +428,7 @@
                 <button class="run-button" id="run-button" type="submit" disabled>
                   Jalankan backtest
                 </button>
-                <p class="form-foot" id="form-foot">MEXC SPOT · LONG-ONLY · HISTORICAL</p>
+                <p class="form-foot" id="form-foot">MEXC SPOT · LONG SAJA · HISTORIS</p>
               </form>
             </aside>
           </section>
@@ -458,18 +463,17 @@
             <div>
               <h2 id="method-title">Cakupan & metodologi</h2>
               <p>
-                Single mencakup 15 indikator inti, 10 tambahan, dan SMA lama; Double/Triple
-                menggabungkan status bullish dengan AND/OR. Setiap indikator menampilkan aturan dan
-                parameter aktif. Funding+OI dan MVRV nonaktif karena histori point-in-time belum
-                tersedia. Konfirmasi memakai candle lengkap timeframe lebih tinggi; sinyal close
-                diuji pada open candle berikutnya. RSI divergence menunggu pivot kanan
-                terkonfirmasi. VWAP/VPVR adalah aproksimasi OHLCV, bukan data transaksi per harga.
-                Universe top-100 terkini memiliki survivorship bias. Fee/slippage adalah input per
-                sisi; model tidak mencakup order book, dampak pasar, atau kualitas fill. Tidak ada
-                eksekusi order.
+                Single mencakup indikator yang tersedia; Double/Triple menggabungkan status bullish
+                dengan AND/OR. Satu timeframe pilihan dipakai untuk menghitung sinyal dan backtest.
+                Sinyal pada close diuji pada open candle berikutnya. Spot Long dan Short adalah
+                model teoretis tanpa pinjaman aset; biaya pinjaman tidak dihitung. Backtest Futures
+                RSI divergence menunggu pivot kanan terkonfirmasi. VWAP/VPVR adalah aproksimasi
+                OHLCV, bukan data transaksi per harga. Universe pair terkini memiliki survivorship
+                bias. Fee dan slippage adalah input per sisi; model tidak mencakup order book,
+                dampak pasar, atau kualitas fill. Tidak ada eksekusi order.
               </p>
             </div>
-            <span class="method-frequency">MULTI · 1m–1d</span>
+            <span class="method-frequency">15M · 1H · 4H · 1D</span>
           </section>
           <footer class="page-footer">
             <span>BITPULSE <span>·</span> RISET MEXC</span

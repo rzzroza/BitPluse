@@ -7,13 +7,24 @@
     paramsId = 'strategy-params';
   const Strategy = window.BitPulseStrategy;
   const duration = { '15m': 900000, '1h': 3600000, '4h': 14400000, '1d': 86400000 };
-  const tfRank = { '15m': 0, '1h': 1, '4h': 2, '1d': 3 };
   const labels = { '1h': '60m', '4h': '4h', '1d': '1d', '15m': '15m' };
   let markets = [];
   let marketsPromise = null;
   let runBusy = false;
   const maxCandleRequests = 20,
-    maxFundingPages = 10;
+    pageSize = 1998,
+    ranges = ['1w', '2w', '4w', '1m', '3m', '6m', '1y', '2y', '5y'];
+  const rangeDays = {
+    '1w': 7,
+    '2w': 14,
+    '4w': 28,
+    '1m': 31,
+    '3m': 93,
+    '6m': 184,
+    '1y': 366,
+    '2y': 731,
+    '5y': 1827,
+  };
   const esc = (s) =>
     String(s).replace(
       /[&<>\"']/g,
@@ -89,12 +100,52 @@
     })();
     return marketsPromise;
   }
-  function range(years, tf) {
+  function range(rangeId, tf, warmup = 0) {
     const end = Math.floor(Date.now() / duration[tf]) * duration[tf] - duration[tf];
+    const date = new Date(end);
+    const match = /^(\d+)(w|m|y)$/.exec(rangeId);
+    if (!match) throw Error('Rentang uji tidak dikenal.');
+    const amount = Number(match[1]);
+    if (match[2] === 'w') date.setUTCDate(date.getUTCDate() - amount * 7);
+    else {
+      const day = date.getUTCDate();
+      if (match[2] === 'm') {
+        date.setUTCDate(1);
+        date.setUTCMonth(date.getUTCMonth() - amount);
+      } else {
+        date.setUTCDate(1);
+        date.setUTCFullYear(date.getUTCFullYear() - amount);
+      }
+      const lastDay = new Date(
+        Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0),
+      ).getUTCDate();
+      date.setUTCDate(Math.min(day, lastDay));
+    }
+    const start = Math.floor(date.getTime() / duration[tf]) * duration[tf];
+    const requestedStart = start;
     return {
-      start: Math.floor((end - years * 365.2425 * 86400000) / duration[tf]) * duration[tf],
+      start: Math.max(0, start - (warmup + 2) * duration[tf]),
+      requestedStart,
       end: end + duration[tf] - 1,
     };
+  }
+  function periodFits(rangeId, tf, warmup = 0) {
+    const bars = Math.ceil((rangeDays[rangeId] * 86400000) / duration[tf]) + warmup + 2;
+    return Number.isFinite(bars) && bars <= maxCandleRequests * pageSize;
+  }
+  function updateRangeOptions() {
+    const tf = $('f-timeframe').value;
+    const warmup = window.BitPulseApp?.getStrategyWarmup?.() || 0;
+    for (const option of $('f-years').options)
+      option.disabled = !ranges.includes(option.value) || !periodFits(option.value, tf, warmup);
+    const noteElement = $('f-period-note');
+    if (noteElement) {
+      const selected = $('f-years').value;
+      const bars = Math.ceil((rangeDays[selected] * 86400000) / duration[tf]) + warmup + 2;
+      noteElement.textContent = periodFits(selected, tf, warmup)
+        ? `Perkiraan ${bars.toLocaleString('id-ID')} candle, maksimum ${maxCandleRequests} halaman per run.`
+        : `Rentang ini melewati batas ${maxCandleRequests} halaman. Pilih rentang lebih pendek atau timeframe lebih tinggi.`;
+    }
   }
   async function loadCandles(symbol, tf, bounds) {
     const step = duration[tf],
@@ -111,7 +162,7 @@
         throw Error(
           `Batas ${maxCandleRequests} request candle futures per run; pilih timeframe/periode lebih pendek.`,
         );
-      const segEnd = Math.min(last, cursor + 1998 * step);
+      const segEnd = Math.min(last, cursor + (pageSize - 1) * step);
       const d = await api({
         kind: 'futures-klines',
         symbol,
@@ -153,80 +204,43 @@
         throw Error('Lengkapi modal, leverage, fee, slippage, dan MMR terlebih dahulu.');
       const symbol = $('f-pair').value,
         tf = $('f-timeframe').value,
-        confirmTf = $('f-confirm-tf').value,
         step = duration[tf],
-        confirmStep = duration[confirmTf],
-        years = Number($('f-years').value),
-        period = range(years, tf),
+        rangeId = $('f-years').value,
         spec = window.BitPulseApp?.getStrategySpec?.(),
         warmup = window.BitPulseApp?.getStrategyWarmup?.();
       if (!spec || !Number.isInteger(warmup)) throw Error('Konfigurasi strategi tidak tersedia.');
       const valid = Strategy?.validateSpec(spec);
       if (!valid?.valid) throw Error(valid?.message || 'Strategi Futures tidak didukung.');
-      if (!confirmStep || !step || tfRank[tf] > tfRank[confirmTf])
-        throw Error('Timeframe sinyal harus sama atau lebih rendah daripada timeframe konfirmasi.');
-      const bounds = { ...period, requestBudget: { count: 0 } };
-      const signalWarmup = Strategy.requiredWarmup(spec),
-        confirmWarmup = signalWarmup;
+      const signalWarmup = Strategy.requiredWarmup(spec);
       if (warmup !== signalWarmup)
         throw Error('Warm-up strategi tidak konsisten; simulasi ditolak.');
-      bounds.start =
-        Math.floor(
-          (period.start -
-            Math.max(signalWarmup * step, confirmWarmup * confirmStep + confirmStep)) /
-            step,
-        ) * step;
+      const period = range(rangeId, tf, signalWarmup);
+      const bounds = { ...period, requestBudget: { count: 0 } };
       if (!symbol) throw Error('Pilih kontrak terlebih dahulu.');
-      if (!step || !confirmStep || ![0.25, 0.5, 1].includes(years))
+      if (!step || !ranges.includes(rangeId) || !periodFits(rangeId, tf, signalWarmup))
         throw Error('Timeframe atau periode Futures tidak valid.');
       const candles = await loadCandles(symbol, tf, bounds);
-      const confirmBounds = {
-        start:
-          Math.floor((period.start - confirmWarmup * confirmStep - confirmStep) / confirmStep) *
-          confirmStep,
-        end: period.end,
-        requestBudget: bounds.requestBudget,
-      };
-      const confirmCandles =
-        confirmTf === tf ? candles : await loadCandles(symbol, confirmTf, confirmBounds);
-      if (candles.length < signalWarmup + 2 || confirmCandles.length < confirmWarmup + 1)
+      if (candles.length < signalWarmup + 2)
         throw Error('Histori kontrak tidak cukup untuk warm-up indikator.');
-      if (
-        candles.at(-1).time < Math.floor((period.end + 1) / step) * step - step ||
-        confirmCandles.at(-1).time <
-          Math.floor((period.end + 1) / confirmStep) * confirmStep - confirmStep
-      )
+      if (candles.at(-1).time < Math.floor((period.end + 1) / step) * step - step)
         throw Error('Candle akhir yang diminta tidak tersedia; cakupan tidak lengkap.');
       const rawSignal = Strategy.calculateSignals(candles, spec);
-      const confirmation =
-        confirmTf === tf ? rawSignal : Strategy.calculateSignals(confirmCandles, spec);
       const signal = {
         enter: Array(candles.length).fill(false),
         exit: Array(candles.length).fill(false),
       };
-      let ci = -1;
       for (let i = 0; i < candles.length; i++) {
-        while (
-          ci + 1 < confirmCandles.length &&
-          confirmCandles[ci + 1].closeTime <= candles[i].closeTime
-        )
-          ci++;
         if (
           i < signalWarmup ||
-          candles[i].time < period.start ||
-          candles[i].time > period.end ||
-          ci < 0
+          candles[i].time < period.requestedStart ||
+          candles[i].time > period.end
         )
           continue;
-        signal.enter[i] = rawSignal.enter[i] && confirmation.bullish[ci] === true;
-        signal.exit[i] = rawSignal.exit[i] && confirmation.bullish[ci] !== true;
+        signal.enter[i] = rawSignal.enter[i];
+        signal.exit[i] = rawSignal.exit[i];
       }
       if (!signal.enter.some(Boolean) && !signal.exit.some(Boolean))
         throw Error('Strategi tidak menghasilkan sinyal pada rentang ini.');
-      const funding = await Core.fetchFundingPages(api, symbol, period.start, {
-        maxPages: maxFundingPages,
-      });
-      const normalized = Core.validateFundingCoverage(funding, symbol, period.start, period.end);
       const capital = Number($('f-capital').value),
         fee = Number($('f-fee').value) / 100,
         slippage = Number($('f-slip').value) / 100,
@@ -234,20 +248,22 @@
         mmr = Number($('f-mmr').value) / 100,
         direction = $('f-direction').value;
       const use = direction === 'short' ? { enter: signal.exit, exit: signal.enter } : signal;
+      const windowStart = candles.findIndex((c) => c.time >= period.requestedStart);
+      if (windowStart < signalWarmup || windowStart >= candles.length - 1)
+        throw Error('Histori tidak cukup setelah warm-up untuk menguji rentang yang dipilih.');
       const result = Core.run({
         candles,
         signals: use,
-        windowStart: candles.findIndex((c) => c.time >= period.start),
+        windowStart,
         capital,
         leverage,
         direction,
         fee,
         slippage,
-        funding: normalized,
         maintenanceMargin: mmr,
       });
       $('result-period').textContent =
-        `${new Date(period.start).toLocaleDateString('id-ID')} – ${new Date(period.end).toLocaleDateString('id-ID')} · sinyal ${tf} / konfirmasi ${confirmTf}`;
+        `${new Date(period.requestedStart).toLocaleDateString('id-ID')} - ${new Date(period.end).toLocaleDateString('id-ID')} · ${tf}`;
       const cls = result.returnPct >= 0 ? 'positive' : 'negative',
         stats = result.tradeStats || {},
         daily = result.daily || [],
@@ -279,11 +295,11 @@
       const tradeRows = visible
         .map(
           (t) =>
-            `<tr><td>${dateTime(t.entryTime)}</td><td>${dateTime(t.exitTime)}</td><td>${esc(t.side === 'long' ? 'Long' : 'Short')}</td><td class="number-cell">${money(t.fees)}</td><td class="number-cell">${money(t.funding)}</td><td class="number-cell ${(t.netPnl || 0) >= 0 ? 'positive' : 'negative'}">${money(t.netPnl)}</td><td>${esc(t.exitReason)}</td></tr>`,
+            `<tr><td>${dateTime(t.entryTime)}</td><td>${dateTime(t.exitTime)}</td><td>${esc(t.side === 'long' ? 'Long' : 'Short')}</td><td class="number-cell">${money(t.fees)}</td><td class="number-cell ${(t.netPnl || 0) >= 0 ? 'positive' : 'negative'}">${money(t.netPnl)}</td><td>${esc(t.exitReason)}</td></tr>`,
         )
         .join('');
       $('results-content').innerHTML =
-        `<div class="metric-grid"><div><span>RETURN BERSIH</span><b class="${cls}">${pct(result.returnPct)}</b><small>${money(result.final)} akhir</small></div><div><span>DRAWDOWN MAKS.</span><b class="negative">-${num(result.maxDrawdownPct)}%</b></div><div><span>TRADE SELESAI</span><b>${num(result.trades, 0)}</b></div><div><span>FUNDING</span><b>${num(normalized.length, 0)}</b><small>penyelesaian</small></div></div><section class="report-section"><h3>Analisis trade</h3><div class="report-metrics">${cards}</div></section><section class="report-section"><h3>Performa harian</h3><p class="report-meta">Persentase dan perubahan ekuitas harian; hari pertama dibandingkan dengan modal awal. Tanggal UTC.</p><div class="report-scroll" role="region" aria-label="Tabel performa harian, geser horizontal" tabindex="0"><table class="report-table"><caption class="sr-only">Performa harian Futures dalam UTC</caption><thead><tr><th scope="col">Tanggal UTC</th><th scope="col" class="number-cell">Ekuitas %</th><th scope="col" class="number-cell">Perubahan ekuitas</th></tr></thead><tbody>${dailyRows || '<tr><td colspan="3">Belum ada data harian.</td></tr>'}</tbody></table></div></section><section class="report-section"><h3>Jurnal trade</h3><p class="report-meta">Fee mencakup kedua sisi; funding tercatat selama posisi terbuka. Waktu UTC.</p><div class="report-scroll" role="region" aria-label="Jurnal trade, geser horizontal" tabindex="0"><table class="report-table"><caption class="sr-only">Transaksi Futures, terbaru lebih dulu</caption><thead><tr><th scope="col">Masuk UTC</th><th scope="col">Keluar UTC</th><th scope="col">Arah</th><th scope="col" class="number-cell">Fee</th><th scope="col" class="number-cell">Funding</th><th scope="col" class="number-cell">PnL bersih</th><th scope="col">Alasan keluar</th></tr></thead><tbody>${tradeRows || '<tr><td colspan="7">Tidak ada trade selesai.</td></tr>'}</tbody></table></div>${log.length > maxRows ? `<p class="report-meta">Menampilkan ${maxRows} dari ${num(log.length, 0)} trade terbaru.</p>` : ''}</section><p class="result-source">${esc(result.model)} Kontrak ${esc(symbol)}; periode ${new Date(period.start).toISOString()}–${new Date(period.end).toISOString()}; timeframe sinyal ${esc(tf)}, konfirmasi ${esc(confirmTf)}; strategi ${esc(Strategy.describeSpec(spec).name)} — ${esc(Strategy.describeSpec(spec).rule)}; funding histori settlement, open candle berikutnya sebagai proxy harga; leverage ${num(leverage, 0)}×; fee ${esc($('f-fee').value)}%/sisi, slippage ${esc($('f-slip').value)}%/sisi, MMR ${esc($('f-mmr').value)}% asumsi untuk likuidasi isolated (aproksimasi tanpa tier bursa). Funding historis mengikuti timestamp settlement; harga untuk menghitung nominalnya memakai open candle berikutnya sebagai proksi. Drawdown dihitung dari nilai penutupan candle, bukan seluruh pergerakan intrabar. ${direction === 'auto' ? 'Auto: posisi tunggal, satu pool modal, sinyal lawan membalik di open candle berikutnya.' : `Arah ${direction === 'long' ? 'Long saja' : 'Short saja'} dipilih.`}</p>`;
+        `<div class="metric-grid"><div><span>RETURN BERSIH</span><b class="${cls}">${pct(result.returnPct)}</b><small>${money(result.final)} akhir</small></div><div><span>DRAWDOWN MAKS.</span><b class="negative">-${num(result.maxDrawdownPct)}%</b></div><div><span>TRADE SELESAI</span><b>${num(result.trades, 0)}</b></div><div><span>LEVERAGE</span><b>${num(leverage, 0)}×</b><small>asumsi editable</small></div></div><section class="report-section"><h3>Analisis trade</h3><div class="report-metrics">${cards}</div></section><section class="report-section"><h3>Performa harian</h3><p class="report-meta">Persentase dan perubahan ekuitas harian; hari pertama dibandingkan dengan modal awal. Tanggal UTC.</p><div class="report-scroll" role="region" aria-label="Tabel performa harian, geser horizontal" tabindex="0"><table class="report-table"><caption class="sr-only">Performa harian Futures dalam UTC</caption><thead><tr><th scope="col">Tanggal UTC</th><th scope="col" class="number-cell">Ekuitas %</th><th scope="col" class="number-cell">Perubahan ekuitas</th></tr></thead><tbody>${dailyRows || '<tr><td colspan="3">Belum ada data harian.</td></tr>'}</tbody></table></div></section><section class="report-section"><h3>Jurnal trade</h3><p class="report-meta">Fee mencakup kedua sisi. Waktu jurnal ditampilkan dalam UTC.</p><div class="report-scroll" role="region" aria-label="Jurnal trade, geser horizontal" tabindex="0"><table class="report-table"><caption class="sr-only">Transaksi Futures, terbaru lebih dulu</caption><thead><tr><th scope="col">Masuk UTC</th><th scope="col">Keluar UTC</th><th scope="col">Arah</th><th scope="col" class="number-cell">Fee</th><th scope="col" class="number-cell">PnL bersih</th><th scope="col">Alasan keluar</th></tr></thead><tbody>${tradeRows || '<tr><td colspan="6">Tidak ada trade selesai.</td></tr>'}</tbody></table></div>${log.length > maxRows ? `<p class="report-meta">Menampilkan ${maxRows} dari ${num(log.length, 0)} trade terbaru.</p>` : ''}</section><p class="result-source">${esc(result.model)} Kontrak ${esc(symbol)}; rentang ${new Date(period.requestedStart).toISOString()} - ${new Date(period.end).toISOString()}; timeframe ${esc(tf)}; strategi ${esc(Strategy.describeSpec(spec).name)}: ${esc(Strategy.describeSpec(spec).rule)}; leverage ${num(leverage, 0)}×; fee ${esc($('f-fee').value)}%/sisi, slippage ${esc($('f-slip').value)}%/sisi, MMR ${esc($('f-mmr').value)}% asumsi untuk likuidasi isolated. Drawdown dihitung dari penutupan candle, bukan seluruh pergerakan intrabar. ${direction === 'auto' ? 'Auto memakai satu posisi dan satu pool modal; sinyal berlawanan membalik posisi pada open candle berikutnya.' : `Arah ${direction === 'long' ? 'Long saja' : 'Short saja'} dipilih.`}</p>`;
       note(
         direction === 'auto'
           ? 'Backtest selesai. Auto membalik posisi pada open candle berikutnya dengan satu posisi dan satu pool modal. Angka tetap simulasi berdasarkan data publik dan asumsi yang ditampilkan.'
@@ -309,12 +325,26 @@
       window.BitPulseApp?.updateReady?.();
     }
   }
-  $(strategyId).addEventListener('change', params);
+  $('f-timeframe').addEventListener('change', () => {
+    updateRangeOptions();
+    window.BitPulseApp?.updateReady?.();
+  });
+  $('f-years').addEventListener('change', () => {
+    updateRangeOptions();
+    window.BitPulseApp?.updateReady?.();
+  });
+  $(strategyId).addEventListener('change', () => {
+    params();
+    updateRangeOptions();
+  });
+  updateRangeOptions();
   params();
   window.BitPulseFuturesUI = {
     run,
     loadMarkets,
+    refresh: updateRangeOptions,
     ready() {
+      updateRangeOptions();
       const symbol = $('f-pair').value,
         capital = Number($('f-capital').value),
         lev = Number($('f-leverage').value),
@@ -345,7 +375,12 @@
         mmr <= 5 &&
         ['auto', 'long', 'short'].includes($('f-direction').value) &&
         !!duration[$('f-timeframe').value] &&
-        [0.25, 0.5, 1].includes(Number($('f-years').value))
+        ranges.includes($('f-years').value) &&
+        periodFits(
+          $('f-years').value,
+          $('f-timeframe').value,
+          window.BitPulseApp?.getStrategyWarmup?.() || 0,
+        )
       );
     },
   };

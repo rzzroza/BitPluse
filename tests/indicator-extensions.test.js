@@ -17,11 +17,11 @@ function bars(n = 350) {
     };
   });
 }
-test('catalog contains 20 extension Singles and 38 Doubles without replacing prior API', () => {
-  assert.equal(api.singleDefinitions.length, 20);
+test('catalog contains 19 extension Singles and 38 Doubles without replacing prior API', () => {
+  assert.equal(api.singleDefinitions.length, 19);
   assert.equal(api.doubleDefinitions.length, 38);
   assert.equal(api.getDefinition('ema'), base.getDefinition('ema'));
-  assert.equal(api.singleDefinitions.filter((x) => !x.supported).length, 2);
+  assert.equal(api.singleDefinitions.filter((x) => !x.supported).length, 1);
 });
 test('supported indicator contracts, warmup, and array lengths', () => {
   for (const def of [...api.singleDefinitions, ...api.doubleDefinitions]) {
@@ -77,8 +77,9 @@ test('Fibonacci excludes current candle from swing; pivot uses prior completed U
   assert.equal(pivot.bullish[1], false);
   assert.equal(pivot.warmup, 2);
 });
-test('unsupported metrics fail closed and reject config', () => {
-  for (const id of ['s-funding-rate-open-interest', 's-mvrv-z-score']) {
+test('unsupported metrics fail closed; funding indicator has been removed', () => {
+  assert.equal(api.getDefinition('s-funding-rate-open-interest'), null);
+  for (const id of ['s-mvrv-z-score']) {
     assert.equal(api.validateConfig(id, {}).valid, false);
     let s = api.calculateSignals(bars(20), id);
     assert.ok(!s.enter.some(Boolean) && !s.exit.some(Boolean) && !s.bullish.some(Boolean));

@@ -227,15 +227,13 @@ test('meneruskan 429 tanpa retry internal agar lapisan request menghormati Retry
   assert.equal(requests, 1);
 });
 
-test('memulai pengujian hanya setelah warm-up signal dan konfirmasi tersedia', () => {
+test('memulai pengujian setelah warm-up pada timeframe terpilih', () => {
   const signal = Array.from({ length: 20 }, (_, index) => candle(index * 1_000, 1_000));
-  const confirm = [0, 4_000, 8_000, 12_000, 16_000].map((time) => candle(time, 4_000));
-  assert.equal(findBacktestStartIndex(signal, confirm, 0, 1_000, 4_000, 2), 11);
-  assert.equal(findBacktestStartIndex(signal, confirm, 13_000, 1_000, 4_000, 2), 13);
+  assert.equal(findBacktestStartIndex(signal, 0, 2), 2);
+  assert.equal(findBacktestStartIndex(signal, 13_000, 2), 13);
 });
 
-test('menolak run implisit bila histori konfirmasi tidak cukup untuk warm-up', () => {
+test('warm-up yang melebihi histori mengembalikan indeks di ujung data', () => {
   const signal = Array.from({ length: 8 }, (_, index) => candle(index * 1_000, 1_000));
-  const confirm = [0, 4_000].map((time) => candle(time, 4_000));
-  assert.equal(findBacktestStartIndex(signal, confirm, 0, 1_000, 4_000, 3), signal.length);
+  assert.equal(findBacktestStartIndex(signal, 0, 10), 10);
 });

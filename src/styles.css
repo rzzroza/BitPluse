@@ -514,7 +514,7 @@ input[type='radio'] {
 .research-form select,
 .research-form input {
   width: 100%;
-  min-height: 42px;
+  min-height: 44px;
   padding: 0 11px;
   border: 1px solid var(--line-strong);
   border-radius: 0;
@@ -1030,7 +1030,7 @@ input[type='radio'] {
   color: var(--red) !important;
 }
 .select-pair {
-  min-height: 27px;
+  min-height: 44px;
   padding: 2px 8px;
   border: 1px solid var(--line-strong);
   background: transparent;
@@ -1063,7 +1063,7 @@ input[type='radio'] {
 }
 .strategy-params input {
   width: 100%;
-  min-height: 34px;
+  min-height: 44px;
   padding: 0 8px;
   border: 1px solid var(--line-strong);
   border-radius: 0;

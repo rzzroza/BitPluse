@@ -20,36 +20,11 @@
     return low;
   }
 
-  function confirmationIndex(candles, duration, decisionTime) {
-    let low = 0;
-    let high = candles.length;
-    while (low < high) {
-      const mid = (low + high) >> 1;
-      if (candles[mid].time + duration <= decisionTime) low = mid + 1;
-      else high = mid;
-    }
-    return low - 1;
-  }
-
-  function findBacktestStartIndex(
-    signalCandles,
-    confirmCandles,
-    requestedStart,
-    signalDuration,
-    confirmDuration,
-    warmup,
-  ) {
-    if (!signalCandles.length || !confirmCandles.length) return signalCandles.length;
-    const firstRequested = lowerBound(signalCandles, requestedStart);
-    let low = Math.max(firstRequested, warmup);
-    let high = signalCandles.length;
-    while (low < high) {
-      const mid = (low + high) >> 1;
-      const decisionTime = signalCandles[mid].time + signalDuration;
-      if (confirmationIndex(confirmCandles, confirmDuration, decisionTime) >= warmup) high = mid;
-      else low = mid + 1;
-    }
-    return low;
+  function findBacktestStartIndex(signalCandles, requestedStart, warmup) {
+    if (!Array.isArray(signalCandles) || signalCandles.length === 0) return 0;
+    if (!Number.isFinite(requestedStart) || !Number.isInteger(warmup) || warmup < 0)
+      throw new Error('Parameter warm-up backtest tidak valid.');
+    return Math.max(lowerBound(signalCandles, requestedStart), warmup);
   }
 
   async function loadCandleRange(options) {

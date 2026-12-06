@@ -70,3 +70,32 @@ test('strategy configuration stays shared while market-specific controls remain 
   assert.ok(futuresDirection?.ids.includes('futures-controls'));
   assert.match(html, /<option value="auto" selected>Otomatis · Long \+ Short<\/option>/);
 });
+
+test('Spot dan Futures punya mode posisi dan satu timeframe yang didukung', () => {
+  assert.match(
+    html,
+    /id="spot-direction"[\s\S]*?<option value="long" selected>Long saja<\/option>[\s\S]*?<option value="both">Long dan Short<\/option>/,
+  );
+  for (const id of ['signal-tf', 'f-timeframe']) {
+    const start = html.indexOf(`id="${id}"`);
+    const block = html.slice(start, html.indexOf('</select>', start));
+    for (const tf of ['15m', '1h', '4h', '1d'])
+      assert.match(block, new RegExp(`value="${tf === '1h' && id === 'signal-tf' ? '60m' : tf}"`));
+  }
+  assert.match(
+    html,
+    /id="f-direction"[\s\S]*?value="auto"[\s\S]*?value="long"[\s\S]*?value="short"/,
+  );
+});
+
+test('rentang uji kalender tersedia dan kontrol timeframe konfirmasi sudah tidak ada', () => {
+  for (const id of ['lookback-years', 'f-years']) {
+    const start = html.indexOf(`id="${id}"`);
+    const block = html.slice(start, html.indexOf('</select>', start));
+    assert.match(block, /value="1w"/);
+    assert.match(block, /value="1m"/);
+    assert.match(block, /value="1y"/);
+  }
+  assert.doesNotMatch(html, /confirm(?:ation)?[-_ ]?tf|timeframe konfirmasi/i);
+  assert.match(html, /Short adalah model backtest teoretis/);
+});

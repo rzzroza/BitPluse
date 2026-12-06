@@ -44,14 +44,6 @@
       [select('period', 'daily', ['daily', 'weekly'])],
     ),
     S(
-      'funding-rate-open-interest',
-      'Funding Rate + Open Interest',
-      'Unavailable point-in-time inputs.',
-      [],
-      false,
-      'Point-in-time funding/open-interest data unavailable.',
-    ),
-    S(
       'mvrv-z-score',
       'MVRV Z-Score',
       'Unavailable point-in-time inputs.',
